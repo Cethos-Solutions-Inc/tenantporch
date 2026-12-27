@@ -84,7 +84,6 @@ export async function POST(req: NextRequest) {
     const surchargePercent = plan?.card_surcharge_percent ?? 2.9;
     const amountCents = Math.round(amount * 100);
     const surchargeCents = Math.round(amountCents * (surchargePercent / 100));
-    const totalCents = amountCents + surchargeCents;
 
     // Platform fee: 1% of the base amount (TenantPorch's cut)
     const platformFeeCents = Math.round(amountCents * 0.01);
@@ -99,7 +98,7 @@ export async function POST(req: NextRequest) {
         {
           price_data: {
             currency: "cad",
-            unit_amount: totalCents,
+            unit_amount: amountCents,
             product_data: {
               name: "Rent Payment",
               description: `Rent payment for ${new Date().toLocaleDateString("en-CA", { month: "long", year: "numeric" })}`,
@@ -107,6 +106,21 @@ export async function POST(req: NextRequest) {
           },
           quantity: 1,
         },
+        // Shown as its own line so the tenant sees the fee before paying.
+        ...(surchargeCents > 0
+          ? [
+              {
+                price_data: {
+                  currency: "cad",
+                  unit_amount: surchargeCents,
+                  product_data: {
+                    name: `Administrative fee for paying by card (${Number(surchargePercent)}%)`,
+                  },
+                },
+                quantity: 1,
+              },
+            ]
+          : []),
       ],
       payment_intent_data: {
         application_fee_amount: platformFeeCents,

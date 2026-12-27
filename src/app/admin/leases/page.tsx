@@ -241,7 +241,13 @@ export default async function AdminLeasesPage() {
                               {SIGNING_STATUS_LABELS[signingStatus] ??
                                 signingStatus}
                             </td>
-                            <td className="px-5 py-4 text-right">
+                            <td className="px-5 py-4 text-right whitespace-nowrap">
+                              <Link
+                                href={`/admin/leases/${l.id}/rent-collection`}
+                                className="mr-4 text-primary text-sm font-bold hover:underline"
+                              >
+                                Collect rent
+                              </Link>
                               <Link
                                 href={`/admin/leases/${l.id}/document`}
                                 className="inline-flex items-center gap-1 text-primary text-sm font-bold hover:underline"

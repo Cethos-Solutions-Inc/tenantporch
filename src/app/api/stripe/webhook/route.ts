@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { stripe } from "@/lib/stripe";
 import { createClient } from "@supabase/supabase-js";
 import type Stripe from "stripe";
+import {
+  activateFromSession,
+  recordRentInvoiceFailed,
+  recordRentInvoicePaid,
+  recordRentSubscriptionEnded,
+} from "@/lib/rent-autopay";
 
 // Use service role for webhook processing (no user context)
 function getAdminSupabase() {
@@ -40,6 +46,12 @@ export async function POST(req: NextRequest) {
       // ─── Checkout completed — tenant paid rent OR landlord purchased ID verification ───
       case "checkout.session.completed": {
         const session = event.data.object as Stripe.Checkout.Session;
+
+        // ── Automatic rent collection set up by a tenant ──
+        if (session.metadata?.type === "rent_autopay") {
+          await activateFromSession(supabase, session.id);
+          break;
+        }
 
         // ── ID Verification Purchase (landlord-initiated) ──
         if (session.metadata?.type === "id_verification_purchase") {
@@ -239,6 +251,31 @@ export async function POST(req: NextRequest) {
         break;
       }
 
+      // ─── Bank account verified after Checkout closed (micro-deposits) ───
+      case "setup_intent.succeeded": {
+        const setupIntent = event.data.object as Stripe.SetupIntent;
+        if (setupIntent.metadata?.type === "rent_autopay") {
+          const sessions = await stripe.checkout.sessions.list({
+            customer: setupIntent.customer as string,
+            limit: 20,
+          });
+          const session = sessions.data.find(
+            (s) => s.setup_intent === setupIntent.id
+          );
+          if (session) await activateFromSession(supabase, session.id);
+        }
+        break;
+      }
+
+      // ─── Automatic rent payment failed ───
+      case "invoice.payment_failed": {
+        await recordRentInvoiceFailed(
+          supabase,
+          event.data.object as Stripe.Invoice
+        );
+        break;
+      }
+
       // ─── Payment failed ───
       case "checkout.session.expired":
       case "payment_intent.payment_failed": {
@@ -291,6 +328,7 @@ export async function POST(req: NextRequest) {
 
       case "customer.subscription.deleted": {
         const subscription = event.data.object as Stripe.Subscription;
+        if (await recordRentSubscriptionEnded(supabase, subscription)) break;
         const customerId = subscription.customer as string;
 
         await supabase
@@ -303,6 +341,7 @@ export async function POST(req: NextRequest) {
       // ─── Invoice paid (subscription renewal) ───
       case "invoice.paid": {
         const invoice = event.data.object as Stripe.Invoice;
+        if (await recordRentInvoicePaid(supabase, invoice)) break;
         const customerId = invoice.customer as string;
 
         if (invoice.billing_reason === "subscription_cycle") {

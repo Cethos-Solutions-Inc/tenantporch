@@ -1,4 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { stopAutopayForLease } from "@/lib/rent-autopay";
 import { NextRequest, NextResponse } from "next/server";
 import { createNotification } from "@/lib/notifications";
 import { sendDepositReturnEmail } from "@/lib/email";
@@ -211,6 +213,13 @@ export async function POST(req: NextRequest) {
     }
 
     if (Object.keys(leaseUpdates).length > 0) {
+      try {
+        await stopAutopayForLease(createAdminClient(), leaseId);
+      } catch (err) {
+        // The deposit is already recorded, so carry on. The lease's rent
+        // collection page still shows collection as running.
+        console.error("Could not stop rent collection:", err);
+      }
       await supabase
         .from("rp_leases")
         .update(leaseUpdates)

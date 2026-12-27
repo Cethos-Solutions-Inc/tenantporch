@@ -205,6 +205,24 @@ export default async function LeaseDocumentPage({
         ]}
       />
 
+      <Link
+        href={`/admin/leases/${leaseId}/rent-collection`}
+        className="flex items-center gap-3 bg-surface-container-lowest rounded-2xl shadow-ambient-sm p-5 hover:bg-surface-container-low transition-colors"
+      >
+        <span className="material-symbols-outlined text-secondary">
+          account_balance
+        </span>
+        <span className="flex-1 text-sm">
+          <span className="block font-bold text-primary">Collect rent automatically</span>
+          <span className="text-on-surface-variant">
+            Get the payment links to send to your tenant.
+          </span>
+        </span>
+        <span className="material-symbols-outlined text-on-surface-variant">
+          arrow_forward
+        </span>
+      </Link>
+
       <LeaseDocumentEditor
         leaseId={leaseId}
         propertyId={lease.property_id}

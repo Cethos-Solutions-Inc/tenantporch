@@ -5,7 +5,9 @@ import { PaymentMethodBadge } from "@/components/shared/payment-method-badge";
 import { DateDisplay } from "@/components/shared/date-display";
 import { RentCountdown } from "@/components/shared/rent-countdown";
 import { getLeaseDisplayStatus } from "@/lib/lease-utils";
+import { getLiveAutopay } from "@/lib/rent-autopay";
 import { PayRentSection } from "./pay-rent-section";
+import { AutopayCard } from "./autopay-card";
 
 export default async function PaymentsPage() {
   const supabase = await createClient();
@@ -110,6 +112,8 @@ export default async function PaymentsPage() {
   // Display amount: base monthly rent + active addendum adjustments
   const displayAmount = Number(lease?.monthly_rent ?? 0) + activeAddendumRent;
 
+  const autopay = isLeaseEnded ? null : await getLiveAutopay(supabase, lease!.id);
+
   let landlordEmail = "";
   if (property?.landlord_id) {
     const { data: ll } = await supabase
@@ -130,6 +134,8 @@ export default async function PaymentsPage() {
           {property?.address_line1}, {property?.city}, {property?.province_state}
         </p>
       </div>
+
+      {autopay && <AutopayCard autopay={autopay} />}
 
       <div className="grid grid-cols-12 gap-6">
         {/* Balance Summary */}

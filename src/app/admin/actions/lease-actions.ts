@@ -3,6 +3,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { createNotification } from "@/lib/notifications";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { setAutopayEndDate, stopAutopayForLease } from "@/lib/rent-autopay";
 import { generateAlbertaLeaseContent, type OwnerData } from "@/lib/lease-templates/alberta";
 import {
   generateLeaseAgreementContent,
@@ -319,7 +321,7 @@ export async function updateLease(leaseId: string, formData: FormData) {
     // Verify lease belongs to landlord's property
     const { data: lease, error: leaseError } = await supabase
       .from("rp_leases")
-      .select("id, property_id, rp_properties(landlord_id)")
+      .select("id, property_id, end_date, rp_properties(landlord_id)")
       .eq("id", leaseId)
       .single();
 
@@ -398,6 +400,16 @@ export async function updateLease(leaseId: string, formData: FormData) {
     const endDate = formData.get("end_date") as string;
     if (endDate !== null) {
       updateData.end_date = endDate || null;
+    }
+
+    // Keep automatic rent collection in step with the lease
+    if (updateData.status === "terminated" || updateData.status === "expired") {
+      await stopAutopayForLease(createAdminClient(), leaseId);
+    } else if (
+      updateData.end_date !== undefined &&
+      updateData.end_date !== lease.end_date
+    ) {
+      await setAutopayEndDate(createAdminClient(), leaseId, updateData.end_date);
     }
 
     // Update lease
@@ -538,6 +550,10 @@ export async function renewLease(leaseId: string, formData: FormData) {
     const oldEndDate = new Date(startDate);
     oldEndDate.setDate(oldEndDate.getDate() - 1);
     const oldEndDateStr = oldEndDate.toISOString().split("T")[0];
+
+    // Rent for the new term needs its own setup, so stop collecting for this one
+    // when the new term starts.
+    await setAutopayEndDate(createAdminClient(), leaseId, startDate);
 
     const { error: expireError } = await supabase
       .from("rp_leases")
@@ -1133,6 +1149,9 @@ export async function terminateLease(leaseId: string) {
     if (landlordId !== rpUser.id) {
       return { success: false, error: "You do not own the property associated with this lease" };
     }
+
+    // Stop automatic rent collection before ending the lease
+    await stopAutopayForLease(createAdminClient(), leaseId);
 
     // Update lease status to terminated and set end_date to today
     const today = new Date().toISOString().split("T")[0];

@@ -149,7 +149,7 @@ export function PayNowModal({
     { key: "etransfer", label: "Interac E-Transfer", icon: "swap_horiz", tag: "No Fee" },
     { key: "cheque", label: "Cheque", icon: "mail", tag: "No Fee" },
     { key: "cash", label: "Cash", icon: "payments" },
-    { key: "credit_card", label: "Credit / Debit Card", icon: "credit_card", tag: "Surcharge" },
+    { key: "credit_card", label: "Credit / Debit Card", icon: "credit_card", tag: "Admin Fee" },
   ];
 
   return (
@@ -410,8 +410,9 @@ export function PayNowModal({
                     <h4 className="text-sm font-bold text-primary">Pay by Card</h4>
                   </div>
                   <p className="text-sm text-on-surface-variant">
-                    Pay securely with credit or debit card via Stripe. A processing surcharge
-                    will be applied at checkout.
+                    Pay securely with credit or debit card via Stripe. An
+                    administrative fee for paying by card is added, and you see the amount
+                    before you pay. E-Transfer has no fee.
                   </p>
                   <div className="bg-surface-container-lowest rounded-xl p-4 flex items-center gap-3">
                     <span className="material-symbols-outlined text-on-surface-variant">info</span>

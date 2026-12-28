@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CONSENT_TEXT, type PlacedField } from "@/lib/pdf-signing/types";
+import { useRouter } from "next/navigation";
+import { CONSENT_TEXT, type EarlierMarks, type PlacedField } from "@/lib/pdf-signing/types";
 import { PdfPages } from "./pdf-pages";
 import { Sheet } from "./sheet";
 import { SignatureInput } from "./signature-input";
@@ -23,11 +24,14 @@ export function SignForm({
   token,
   name: expectedName,
   fields: unordered,
+  earlier,
 }: {
   token: string;
   name: string;
   fields: PlacedField[];
+  earlier: EarlierMarks[];
 }) {
+  const router = useRouter();
   const [pdf, setPdf] = useState<ArrayBuffer | null>(null);
   const [ready, setReady] = useState(false);
   const [started, setStarted] = useState(false);
@@ -36,11 +40,12 @@ export function SignForm({
   /** Positions in `fields` that the signer has signed or initialled. */
   const [marked, setMarked] = useState<number[]>([]);
   const [sheet, setSheet] = useState<{ mark: Mark; field: number } | "finish" | null>(null);
-  const [inView, setInView] = useState(false);
+  /** The field last seen on screen. Kept by position so it never vouches for the one after it. */
+  const [visible, setVisible] = useState<number | null>(null);
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [done, setDone] = useState<{ allSigned: boolean } | null>(null);
+  const [done, setDone] = useState(false);
   const elements = useRef<(HTMLButtonElement | null)[]>([]);
 
   const documentUrl = `/api/signing/sign/${token}/document`;
@@ -51,6 +56,7 @@ export function SignForm({
   const total = fields.filter((field) => field.type !== "date").length;
   const next = fields.findIndex((field, i) => field.type !== "date" && !marked.includes(i));
   const finished = next === -1;
+  const inView = visible === next;
 
   useEffect(() => {
     fetch(documentUrl)
@@ -73,9 +79,8 @@ export function SignForm({
 
   useEffect(() => {
     const element = elements.current[next];
-    setInView(false);
     if (!ready || !element) return;
-    const observer = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting), {
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting ? next : null), {
       // The bar at the bottom covers this much of the page.
       rootMargin: "0px 0px -88px 0px",
       threshold: 0.9,
@@ -110,8 +115,10 @@ export function SignForm({
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
       setSheet(null);
-      setDone({ allSigned: result.allSigned });
+      setDone(true);
       window.scrollTo(0, 0);
+      // The server now shows this link as signed, with everyone's status.
+      router.refresh();
     } catch (problem) {
       setError(
         problem instanceof Error && problem.message
@@ -127,11 +134,6 @@ export function SignForm({
     return (
       <section className="rounded-2xl bg-surface-container-lowest p-8 text-center shadow-ambient-sm" role="status">
         <h2 className="font-headline text-xl font-bold text-primary">Your signature is saved</h2>
-        <p className="mt-2 text-sm text-on-surface-variant">
-          {done.allSigned
-            ? "Everyone has signed. The signed PDF is on its way to your email."
-            : "You'll get the signed PDF by email once everyone has signed. You can close this page."}
-        </p>
       </section>
     );
   }
@@ -149,8 +151,13 @@ export function SignForm({
           <PdfPages
             data={pdf}
             onReady={() => setReady(true)}
-            overlay={(page) =>
-              fields.map((field, i) =>
+            overlay={(page) => [
+              ...earlier.flatMap((marks, i) =>
+                marks.fields
+                  .filter((field) => field.page === page)
+                  .map((field, k) => <EarlierMark key={`earlier-${i}-${k}`} field={field} marks={marks} />)
+              ),
+              ...fields.map((field, i) =>
                 field.page !== page ? null : (
                   <Field
                     key={i}
@@ -163,8 +170,8 @@ export function SignForm({
                     onPress={() => press(i)}
                   />
                 )
-              )
-            }
+              ),
+            ]}
           />
           <p className="pt-2 text-center text-sm">
             <a href={documentUrl} target="_blank" rel="noreferrer" className="font-semibold text-primary underline">
@@ -277,6 +284,38 @@ function AdoptSheet({
   );
 }
 
+const position = (field: PlacedField) => ({
+  left: `${field.x * 100}%`,
+  top: `${field.y * 100}%`,
+  width: `${field.w * 100}%`,
+  height: `${field.h * 100}%`,
+});
+
+function EarlierMark({ field, marks }: { field: PlacedField; marks: EarlierMarks }) {
+  if (field.type === "date") {
+    return (
+      <span
+        className="absolute flex items-end whitespace-nowrap pb-[0.3%] text-[7px] text-black sm:text-[13px]"
+        style={position(field)}
+      >
+        {marks.date}
+      </span>
+    );
+  }
+  const image = marks[field.type];
+  return (
+    image && (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={image}
+        alt={`Earlier signer's ${field.type}`}
+        className="absolute object-contain object-left-bottom"
+        style={position(field)}
+      />
+    )
+  );
+}
+
 function Field({
   field,
   image,
@@ -290,12 +329,7 @@ function Field({
   buttonRef: (element: HTMLButtonElement | null) => void;
   onPress: () => void;
 }) {
-  const style = {
-    left: `${field.x * 100}%`,
-    top: `${field.y * 100}%`,
-    width: `${field.w * 100}%`,
-    height: `${field.h * 100}%`,
-  };
+  const style = position(field);
   if (field.type === "date") {
     return (
       <span

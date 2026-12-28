@@ -1,11 +1,15 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
-import { ALBERTA_TIME, CONSENT_TEXT, type Signer, type SigningRequest } from "./types";
+import {
+  ALBERTA_TIME,
+  CONSENT_TEXT,
+  formatDate,
+  type Signer,
+  type SigningEvent,
+  type SigningRequest,
+} from "./types";
 
 const INK = rgb(0.1, 0.1, 0.12);
 const GREY = rgb(0.4, 0.4, 0.43);
-
-const formatDate = (iso: string) =>
-  new Date(iso).toLocaleDateString("en-CA", { dateStyle: "long", timeZone: ALBERTA_TIME });
 
 function formatDateTime(iso: string | null) {
   if (!iso) return "Not recorded";
@@ -68,11 +72,31 @@ export async function openForSigning(bytes: Uint8Array) {
   return doc;
 }
 
-/** Draws every signature and date on the original, then adds the signing record. */
+/** Null for events that only matter to the landlord, such as a failed email. */
+function describe(event: SigningEvent, signers: Signer[]) {
+  const signer = signers.find((s) => s.id === event.signer_id);
+  const who = signer && `${signer.name} (${signer.role})`;
+  const from = event.ip_address ? ` from IP address ${event.ip_address}` : "";
+  switch (event.action) {
+    case "created":
+      return "Document uploaded and signing started";
+    case "link_emailed":
+      return `Signing link emailed to ${who} at ${event.detail}`;
+    case "opened":
+      return `${who} opened the document${from}`;
+    case "signed":
+      return `${who} agreed and signed${from}`;
+    default:
+      return null;
+  }
+}
+
+/** Draws every signature and date on the original, then adds the audit log. */
 export async function buildSignedPdf(
   original: Uint8Array,
   request: SigningRequest,
-  signers: Signer[]
+  signers: Signer[],
+  events: SigningEvent[]
 ) {
   const doc = await openForSigning(original);
   const font = await doc.embedFont(StandardFonts.Helvetica);
@@ -129,7 +153,7 @@ export async function buildSignedPdf(
     }
   };
 
-  line("Signing record", { size: 18, heading: true });
+  line("Audit log", { size: 18, heading: true });
   y -= 6;
   line(`Document: ${request.title}`);
   line(`Reference: ${request.id}`);
@@ -156,6 +180,13 @@ export async function buildSignedPdf(
     line(`Signed: ${formatDateTime(signer.signed_at)}`);
     line(`IP address: ${signer.ip_address ?? "Not recorded"}`);
     line(`Browser: ${signer.user_agent ?? "Not recorded"}`);
+  }
+
+  y -= 16;
+  line("History", { size: 12, heading: true });
+  for (const event of events) {
+    const text = describe(event, signers);
+    if (text) line(`${formatDateTime(event.created_at)}: ${text}`);
   }
 
   y -= 16;

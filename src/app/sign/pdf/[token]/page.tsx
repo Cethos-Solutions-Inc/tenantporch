@@ -1,7 +1,9 @@
 import { headers } from "next/headers";
 import { SignForm } from "@/components/pdf-signing/sign-form";
 import { Logo } from "@/components/shared/logo";
+import { SignedStatus } from "@/components/pdf-signing/signed-status";
 import { clientOf, openLink, recordView } from "@/lib/pdf-signing/service";
+import { formatDate, type EarlierMarks, type Signer } from "@/lib/pdf-signing/types";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
@@ -14,8 +16,14 @@ const CLOSED = {
   invalid: ["This link doesn't work", "It may have been replaced by a newer email. Use the latest link you received, or ask your landlord for a new one."],
   expired: ["This link has expired", "Ask your landlord to send the document again."],
   cancelled: ["Signing was cancelled", "Your landlord cancelled this request. You don't need to do anything."],
-  signed: ["You've already signed", "The signed PDF is emailed to you once everyone has signed."],
 };
+
+const marksOf = (signer: Signer): EarlierMarks => ({
+  fields: signer.fields,
+  signature: signer.signature_image!,
+  initials: signer.initials_image,
+  date: formatDate(signer.signed_at!),
+});
 
 export default async function SignPdfPage({ params }: { params: { token: string } }) {
   const link = await openLink(params.token);
@@ -38,8 +46,15 @@ export default async function SignPdfPage({ params }: { params: { token: string 
                 fill in each marked spot.
               </p>
             </div>
-            <SignForm token={params.token} name={link.signer.name} fields={link.signer.fields} />
+            <SignForm
+              token={params.token}
+              name={link.signer.name}
+              fields={link.signer.fields}
+              earlier={link.request.signers.filter((s) => s.status === "signed").map(marksOf)}
+            />
           </>
+        ) : link.state === "signed" ? (
+          <SignedStatus request={link.request} signer={link.signer} />
         ) : (
           <div className="mx-auto max-w-md rounded-2xl bg-surface-container-lowest p-10 text-center shadow-ambient-sm">
             <h1 className="font-headline text-xl font-bold text-on-surface">{CLOSED[link.state][0]}</h1>

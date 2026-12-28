@@ -30,7 +30,7 @@ ${text(`If the button doesn't work, open this link:<br><a href="${escapeHtml(but
  */
 async function send(message: {
   to: string;
-  replyTo: string;
+  replyTo?: string;
   subject: string;
   html: string;
   attachments?: { filename: string; content: Buffer }[];
@@ -95,5 +95,34 @@ export function sendSignedCopy(input: {
       `The signed copy of "${input.title}" is attached. The audit log at the end shows who signed, and when the document was sent, opened and signed. Please keep it for your records.`,
     ]),
     attachments: [{ filename: input.filename, content: input.pdf }],
+  });
+}
+
+/** Passes a text someone sent to the portal's number on to the landlord. */
+export function sendTextReply(input: {
+  to: string;
+  from: string;
+  phone: string;
+  body: string;
+  stopped: boolean;
+  missing: number;
+  attachments: { filename: string; content: Buffer }[];
+  url: string;
+}) {
+  return send({
+    to: input.to,
+    subject: `Text from ${input.from}`,
+    html: layout(
+      `Text from ${input.from}`,
+      [
+        ...(input.body ? input.body.split(/\n+/) : []),
+        ...(input.attachments.length ? ["The pictures they sent are attached."] : []),
+        ...(input.missing ? ["A picture they sent couldn't be attached. You can see it in Twilio's message log."] : []),
+        ...(input.stopped ? ["They opted out, so the portal can't text them until they reply START."] : []),
+        `Sent from ${input.phone}. Answering this email won't reach them, so please reply from the portal.`,
+      ],
+      { label: "Reply in the portal", url: input.url }
+    ),
+    attachments: input.attachments,
   });
 }

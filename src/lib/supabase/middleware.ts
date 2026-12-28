@@ -41,7 +41,7 @@ export async function updateSession(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
 
   // Public routes that don't require auth
-  const publicRoutes = ["/", "/login", "/signup", "/forgot-password", "/reset-password", "/auth/callback", "/auth/confirm", "/invite", "/pricing", "/join", "/apply", "/sign", "/reference", "/api/plans", "/api/applications/submit", "/api/auth", "/api/stripe/webhook", "/api/cron/rent-texts", "/api/signing/sign", "/pdfjs"];
+  const publicRoutes = ["/", "/login", "/signup", "/forgot-password", "/reset-password", "/auth/callback", "/auth/confirm", "/invite", "/pricing", "/join", "/apply", "/sign", "/reference", "/api/plans", "/api/applications/submit", "/api/auth", "/api/stripe/webhook", "/api/cron/rent-texts", "/api/texting/replies", "/api/signing/sign", "/pdfjs"];
   const isPublicRoute = publicRoutes.some(
     (route) => pathname === route || pathname.startsWith(route + "/")
   );

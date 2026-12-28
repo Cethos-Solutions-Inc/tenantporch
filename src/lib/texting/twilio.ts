@@ -1,3 +1,5 @@
+import { createHmac, timingSafeEqual } from "crypto";
+
 const API = "https://api.twilio.com/2010-04-01/Accounts";
 
 /** A phone number, or the ID of a Twilio messaging service. */
@@ -86,6 +88,39 @@ export async function fetchSmsStatus(sid: string) {
       status: data.status as string,
       error: code ? `${data.error_message ?? "Not delivered"}${code}` : null,
     };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether a request really came from Twilio: it signs the address it calls
+ * and every field with the account's auth token.
+ */
+export function isFromTwilio(url: string, fields: Record<string, string>, signature: string | null) {
+  const token = process.env.TWILIO_AUTH_TOKEN?.trim();
+  if (!token || !signature) return false;
+  const signed = Object.keys(fields)
+    .sort()
+    .reduce((text, key) => text + key + fields[key], url);
+  const expected = createHmac("sha1", token).update(signed, "utf8").digest();
+  const given = Buffer.from(signature, "base64");
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+/** A picture sent by text, ready to attach to an email, or null. */
+export async function fetchPicture(url: string | undefined, type: string | undefined, name: string) {
+  if (!url) return null;
+  try {
+    const login = `${process.env.TWILIO_ACCOUNT_SID?.trim()}:${process.env.TWILIO_AUTH_TOKEN?.trim()}`;
+    const response = await fetch(url, {
+      headers: { Authorization: `Basic ${Buffer.from(login).toString("base64")}` },
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) return null;
+    const ending = type?.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || "bin";
+    return { filename: `${name}.${ending}`, content: Buffer.from(await response.arrayBuffer()) };
   } catch {
     return null;
   }

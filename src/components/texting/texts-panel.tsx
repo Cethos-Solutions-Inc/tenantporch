@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import {
+  answerText,
   saveTextSettings,
   sendCustomText,
   sendTestText,
@@ -250,6 +251,43 @@ function CustomText({ ready, tenants }: { ready: boolean; tenants: TextableTenan
         }
       >
         Send text
+      </button>
+    </div>
+  );
+}
+
+export function AnswerText({ replyId, name }: { replyId: string; name: string }) {
+  const { busy, run } = useAction();
+  const [open, setOpen] = useState(false);
+  const [body, setBody] = useState("");
+  if (!open) {
+    return (
+      <button type="button" className="font-semibold text-primary underline" onClick={() => setOpen(true)}>
+        Reply
+      </button>
+    );
+  }
+  const done = () => {
+    setBody("");
+    setOpen(false);
+  };
+  return (
+    <div className="space-y-2">
+      <textarea
+        aria-label={`Reply to ${name}`}
+        value={body}
+        maxLength={480}
+        rows={2}
+        onChange={(e) => setBody(e.target.value)}
+        className={input}
+      />
+      <button
+        type="button"
+        className={button}
+        disabled={busy || !body.trim()}
+        onClick={() => run(() => answerText(replyId, body), "Text sent", done)}
+      >
+        Send reply
       </button>
     </div>
   );

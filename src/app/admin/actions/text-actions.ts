@@ -90,3 +90,28 @@ export async function sendCustomText(input: z.input<typeof customSchema>) {
     return sendText({ landlordId, tenantId: tenant.id, name: tenant.name, phone: tenant.phone, kind: "custom", body });
   });
 }
+
+const replySchema = z.object({ replyId: z.string().uuid(), body: z.string().trim().min(1).max(480) });
+
+/** Answers someone who texted the landlord. */
+export async function answerText(replyId: string, body: string) {
+  return asLandlord(async (landlordId) => {
+    const parsed = replySchema.safeParse({ replyId, body });
+    if (!parsed.success) return fail("Write a message first");
+    const { data: reply } = await createDb()
+      .from("rp_text_replies")
+      .select("tenant_id, from_name, from_phone")
+      .eq("id", parsed.data.replyId)
+      .eq("landlord_id", landlordId)
+      .maybeSingle();
+    if (!reply) return fail("That text could not be found");
+    return sendText({
+      landlordId,
+      tenantId: reply.tenant_id ?? undefined,
+      name: reply.from_name ?? reply.from_phone,
+      phone: reply.from_phone,
+      kind: "custom",
+      body: parsed.data.body,
+    });
+  });
+}

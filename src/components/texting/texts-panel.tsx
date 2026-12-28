@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import {
   answerText,
+  identifyWhatsApp,
   saveTextSettings,
   sendCustomText,
   sendTestText,
@@ -330,6 +331,38 @@ function CustomText({ ready, tenants }: { ready: boolean; tenants: TextableTenan
         Send message
       </button>
     </div>
+  );
+}
+
+/** Asks who is writing when WhatsApp hides their number. */
+export function WhoIsThis({
+  replyId,
+  tenantId,
+  tenants,
+}: {
+  replyId: string;
+  tenantId: string | null;
+  tenants: { id: string; name: string }[];
+}) {
+  const { busy, run } = useAction();
+  return (
+    <label className="block text-on-surface-variant">
+      WhatsApp hides this person&apos;s number. Pick a tenant only if you&apos;re sure it&apos;s them, because they can
+      then report repairs from this chat.
+      <select
+        value={tenantId ?? ""}
+        disabled={busy}
+        onChange={(e) => run(() => identifyWhatsApp(replyId, e.target.value || null), "Saved")}
+        className="mt-1 w-full rounded-xl bg-surface-container-lowest px-4 py-3 text-sm"
+      >
+        <option value="">Not a tenant, or not sure</option>
+        {tenants.map(({ id, name }) => (
+          <option key={id} value={id}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

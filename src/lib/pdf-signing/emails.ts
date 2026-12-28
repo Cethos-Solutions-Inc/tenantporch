@@ -103,7 +103,10 @@ export function sendTextReply(input: {
   to: string;
   title: string;
   channel: "sms" | "whatsapp";
-  phone: string;
+  /** Null when WhatsApp hides it. */
+  phone: string | null;
+  /** The number is hidden and nobody has said whose it is. */
+  unknown: boolean;
   body: string;
   stopped: boolean;
   missing: number;
@@ -119,8 +122,16 @@ export function sendTextReply(input: {
         ...(input.body ? input.body.split(/\n+/) : []),
         ...(input.attachments.length ? ["The pictures they sent are attached."] : []),
         ...(input.missing ? ["A picture they sent couldn't be attached. You can see it in Twilio's message log."] : []),
-        ...(input.stopped ? ["They opted out, so the portal can't message them until they reply START."] : []),
-        `Sent by ${input.channel === "whatsapp" ? "WhatsApp" : "text"} from ${input.phone}. Answering this email won't reach them, so please reply from the portal.`,
+        ...(input.unknown
+          ? [
+              input.stopped
+                ? "They want messages to stop, but WhatsApp hides their number. Choose who it is on the Texts and WhatsApp page, and the portal will stop messaging them."
+                : "WhatsApp hides their number, so the portal doesn't know who this is. If it's a tenant, choose their name on the Texts and WhatsApp page.",
+            ]
+          : input.stopped
+            ? ["They opted out, so the portal can't message them until they reply START."]
+            : []),
+        `Sent by ${input.channel === "whatsapp" ? "WhatsApp" : "text"} from ${input.phone ?? "a hidden number"}. Answering this email won't reach them, so please reply from the portal.`,
       ],
       input.button
     ),

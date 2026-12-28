@@ -6,6 +6,7 @@ import {
   isWhatsAppConfigured,
   normalizePhone,
   sendMessage,
+  whatsAppId,
   type Channel,
   type Content,
 } from "./twilio";
@@ -160,7 +161,8 @@ export async function listTenants(landlordId: string, db: Db = createDb()): Prom
  */
 async function whatsAppContent(
   db: Db,
-  phone: string,
+  /** Everything they may have written from: their number, and their WhatsApp ID. */
+  addresses: string[],
   names: { to: string; sender: string },
   body: string,
   template: Template
@@ -169,7 +171,7 @@ async function whatsAppContent(
   const { data: received, error } = await db
     .from("rp_text_replies")
     .select("body, created_at")
-    .eq("from_phone", phone)
+    .in("from_phone", addresses)
     .eq("channel", "whatsapp")
     .order("created_at", { ascending: false })
     .limit(50);
@@ -200,6 +202,7 @@ export async function sendText(input: {
   landlordId: string;
   tenantId?: string;
   name: string;
+  /** Or, on WhatsApp, the ID of someone whose number is hidden. */
   phone: string;
   kind: TextKind;
   body: string;
@@ -209,7 +212,8 @@ export async function sendText(input: {
   /** For WhatsApp, when they haven't written in the last day. */
   template?: Template;
 }): Promise<TextResult> {
-  const phone = normalizePhone(input.phone);
+  const channel = input.channel ?? "sms";
+  const phone = (channel === "whatsapp" && whatsAppId(input.phone)) || normalizePhone(input.phone);
   if (!phone) return { ok: false, error: "That isn't a Canadian or US phone number" };
   if (!isTwilioConfigured()) return { ok: false, error: "Twilio isn't set up yet" };
   const db = createDb();
@@ -232,13 +236,17 @@ export async function sendText(input: {
   const compose = (secret: string) =>
     plain(`${sender} (TenantPorch): ${input.body}${secret}\nReply STOP to opt out.`);
 
-  const channel = input.channel ?? "sms";
   let content: Content = { body: compose(input.secret ? ` ${input.secret}` : "") };
   let savedBody = compose(input.secret ? " [private link]" : "");
   if (channel === "whatsapp") {
     const names = { to: input.tenantId ? input.name.split(" ")[0] : "there", sender };
     const template = input.template ?? { key: "update", values: [input.body] };
-    const allowed = await whatsAppContent(db, phone, names, input.body, template);
+    const { data: tenant, error: tenantError } = input.tenantId
+      ? await db.from("rp_users").select("phone, whatsapp_id").eq("id", input.tenantId).maybeSingle()
+      : { data: null, error: null };
+    if (tenantError) return { ok: false, error: "The message could not be prepared" };
+    const addresses = [phone, normalizePhone(tenant?.phone ?? ""), tenant?.whatsapp_id].filter(Boolean) as string[];
+    const allowed = await whatsAppContent(db, addresses, names, input.body, template);
     if ("error" in allowed) return { ok: false, error: allowed.error };
     ({ content, saved: savedBody } = allowed);
   }

@@ -2,6 +2,13 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
+import { randomUUID } from "crypto";
+import {
+  MAX_DOCUMENT_BYTES,
+  documentUrl,
+  removeDocumentFile,
+  storeDocumentFile,
+} from "@/lib/property-documents";
 
 export async function uploadDocument(formData: FormData) {
   try {
@@ -29,6 +36,7 @@ export async function uploadDocument(formData: FormData) {
     const category = formData.get("category") as string;
     const title = formData.get("title") as string;
     const visibleToTenant = formData.get("visible_to_tenant") === "true";
+    const leaseId = (formData.get("lease_id") as string) || null;
     const file = formData.get("file") as File | null;
 
     if (!propertyId || !title || !category) {
@@ -37,6 +45,10 @@ export async function uploadDocument(formData: FormData) {
 
     if (!file || file.size === 0) {
       return { success: false, error: "Please select a file to upload" };
+    }
+
+    if (file.size > MAX_DOCUMENT_BYTES) {
+      return { success: false, error: "File size must be under 4 MB" };
     }
 
     // Verify property ownership
@@ -51,45 +63,47 @@ export async function uploadDocument(formData: FormData) {
       return { success: false, error: "Property not found or access denied" };
     }
 
-    // Upload file to Supabase Storage
-    const fileExt = file.name.split(".").pop();
-    const fileName = `${propertyId}/${Date.now()}_${file.name}`;
+    if (leaseId) {
+      const { data: lease } = await supabase
+        .from("rp_leases")
+        .select("id")
+        .eq("id", leaseId)
+        .eq("property_id", propertyId)
+        .maybeSingle();
+      if (!lease) {
+        return { success: false, error: "That tenant isn't on this property" };
+      }
+    }
 
-    const { data: uploadData, error: uploadError } = await supabase.storage
-      .from("documents")
-      .upload(fileName, file, {
-        contentType: file.type,
-        upsert: false,
-      });
-
+    const documentId = randomUUID();
+    const uploadError = await storeDocumentFile(propertyId, documentId, file);
     if (uploadError) {
       return { success: false, error: `Upload failed: ${uploadError.message}` };
     }
-
-    // Get the public URL
-    const { data: urlData } = supabase.storage
-      .from("documents")
-      .getPublicUrl(uploadData.path);
 
     // Insert document record
     const { error: insertError } = await supabase
       .from("rp_documents")
       .insert({
+        id: documentId,
         property_id: propertyId,
+        lease_id: leaseId,
         uploaded_by: rpUser.id,
         category,
         title,
-        file_url: urlData.publicUrl,
+        file_url: documentUrl(documentId),
         file_size: file.size,
         mime_type: file.type,
         visible_to_tenant: visibleToTenant,
       });
 
     if (insertError) {
+      await removeDocumentFile(propertyId, documentId);
       return { success: false, error: insertError.message };
     }
 
     revalidatePath("/admin/documents");
+    revalidatePath("/admin/tenants", "layout");
     return { success: true };
   } catch (error) {
     return {
@@ -147,7 +161,13 @@ export async function deleteDocument(documentId: string) {
       return { success: false, error: deleteError.message };
     }
 
+    if (doc.file_url === documentUrl(doc.id)) {
+      const fileError = await removeDocumentFile(doc.property_id, doc.id);
+      if (fileError) console.error("Failed to remove document file", fileError);
+    }
+
     revalidatePath("/admin/documents");
+    revalidatePath("/admin/tenants", "layout");
     return { success: true };
   } catch (error) {
     return {

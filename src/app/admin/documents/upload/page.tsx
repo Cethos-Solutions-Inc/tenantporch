@@ -13,6 +13,13 @@ type Property = {
   city: string;
 };
 
+type Lease = {
+  id: string;
+  property_id: string;
+  status: string;
+  tenants: string;
+};
+
 const CATEGORY_OPTIONS = [
   { value: "lease", label: "Lease Agreement", icon: "gavel" },
   { value: "schedule_a", label: "Schedule A", icon: "article" },
@@ -26,6 +33,10 @@ const CATEGORY_OPTIONS = [
   { value: "other", label: "Other", icon: "folder" },
 ];
 
+const activeLease = (leases: Lease[], propertyId: string) =>
+  leases.find((l) => l.property_id === propertyId && l.status === "active")
+    ?.id ?? "";
+
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -38,10 +49,12 @@ export default function UploadDocumentPage() {
   const supabase = createClient();
 
   const [properties, setProperties] = useState<Property[]>([]);
+  const [leases, setLeases] = useState<Lease[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Form state
   const [propertyId, setPropertyId] = useState("");
+  const [leaseId, setLeaseId] = useState("");
   const [category, setCategory] = useState("lease");
   const [title, setTitle] = useState("");
   const [visibleToTenant, setVisibleToTenant] = useState(true);
@@ -74,9 +87,37 @@ export default function UploadDocumentPage() {
         .order("address_line1");
 
       setProperties(data ?? []);
-      if (data && data.length > 0) {
-        setPropertyId(data[0].id);
-      }
+
+      const { data: leaseData } = await supabase
+        .from("rp_leases")
+        .select(
+          "id, property_id, status, rp_lease_tenants(rp_users!rp_lease_tenants_user_id_fkey(first_name, last_name))"
+        )
+        .in("property_id", (data ?? []).map((p) => p.id))
+        .order("start_date", { ascending: false });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const list: Lease[] = ((leaseData ?? []) as any[])
+        .map((l) => ({
+          id: l.id,
+          property_id: l.property_id,
+          status: l.status,
+          tenants: (l.rp_lease_tenants ?? [])
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            .map((t: any) =>
+              `${t.rp_users?.first_name ?? ""} ${t.rp_users?.last_name ?? ""}`.trim()
+            )
+            .filter(Boolean)
+            .join(", "),
+        }))
+        .filter((l) => l.tenants);
+      setLeases(list);
+
+      // Opened from a tenant's page: start on that tenant.
+      const wanted = new URLSearchParams(window.location.search).get("lease");
+      const start = list.find((l) => l.id === wanted);
+      const firstProperty = start?.property_id ?? data?.[0]?.id ?? "";
+      setPropertyId(firstProperty);
+      setLeaseId(start?.id ?? activeLease(list, firstProperty));
       setLoading(false);
     }
     loadProperties();
@@ -123,8 +164,8 @@ export default function UploadDocumentPage() {
       setError("Please select a file to upload.");
       return;
     }
-    if (file.size > 10 * 1024 * 1024) {
-      setError("File size must be under 10 MB.");
+    if (file.size > 4 * 1024 * 1024) {
+      setError("File size must be under 4 MB.");
       return;
     }
 
@@ -132,6 +173,7 @@ export default function UploadDocumentPage() {
     try {
       const formData = new FormData();
       formData.set("property_id", propertyId);
+      formData.set("lease_id", leaseId);
       formData.set("category", category);
       formData.set("title", title.trim());
       formData.set("visible_to_tenant", String(visibleToTenant));
@@ -141,6 +183,7 @@ export default function UploadDocumentPage() {
       if (result.success) {
         toast.success("Document uploaded successfully");
         router.push("/admin/documents");
+        router.refresh();
       } else {
         setError(result.error ?? "Failed to upload document.");
       }
@@ -208,7 +251,10 @@ export default function UploadDocumentPage() {
                 </span>
                 <select
                   value={propertyId}
-                  onChange={(e) => setPropertyId(e.target.value)}
+                  onChange={(e) => {
+                    setPropertyId(e.target.value);
+                    setLeaseId(activeLease(leases, e.target.value));
+                  }}
                   className="w-full pl-10 pr-10 py-3 bg-surface-container-low rounded-xl text-sm text-on-surface appearance-none focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all cursor-pointer"
                 >
                   {properties.map((p) => (
@@ -248,6 +294,32 @@ export default function UploadDocumentPage() {
                 </span>
               </div>
             </div>
+          </div>
+
+          {/* Tenant */}
+          <div>
+            <label htmlFor="lease" className="block text-sm font-bold text-primary mb-2">
+              Tenant
+            </label>
+            <select
+              id="lease"
+              value={leaseId}
+              onChange={(e) => setLeaseId(e.target.value)}
+              className="w-full px-4 py-3 bg-surface-container-low rounded-xl text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all cursor-pointer"
+            >
+              <option value="">No tenant, just the property</option>
+              {leases
+                .filter((l) => l.property_id === propertyId)
+                .map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.tenants}
+                    {l.status === "active" ? "" : ` (${l.status})`}
+                  </option>
+                ))}
+            </select>
+            <p className="text-xs text-on-surface-variant mt-1">
+              The document shows on this tenant&apos;s profile.
+            </p>
           </div>
 
           {/* Title */}
@@ -357,7 +429,7 @@ export default function UploadDocumentPage() {
                     Drag & drop your file here
                   </p>
                   <p className="text-xs text-on-surface-variant mt-1">
-                    or click to browse · PDF, DOC, XLS, JPG, PNG up to 10 MB
+                    or click to browse · PDF, DOC, XLS, JPG, PNG up to 4 MB
                   </p>
                 </div>
               </div>

@@ -268,6 +268,15 @@ export default async function TenantDetailPage({
             Record Payment
           </Link>
         )}
+        {currentLease && (
+          <Link
+            href={`/admin/documents/upload?lease=${currentLease.id}`}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-outline-variant/30 text-sm font-semibold text-on-surface hover:bg-surface-container-low transition-colors"
+          >
+            <span className="material-symbols-outlined text-lg">upload_file</span>
+            Upload Document
+          </Link>
+        )}
         {tenant.must_change_password && currentLease?.status === "active" && (
           <SendLoginButton tenantId={tenantId} email={tenant.email} />
         )}

@@ -28,13 +28,14 @@ export default async function SignPdfPage({ params }: { params: { token: string 
           <Logo height={28} />
         </div>
       </header>
-      <main className="mx-auto max-w-3xl space-y-6 px-4 py-8">
+      <main className="mx-auto max-w-3xl space-y-6 px-2 py-6 sm:px-4 sm:py-8">
         {link.state === "open" ? (
           <>
             <div className="space-y-2 text-center">
               <h1 className="font-headline text-2xl font-extrabold text-primary">{link.request.title}</h1>
               <p className="text-sm text-on-surface-variant">
-                For {link.signer.name} to sign as {link.signer.role}. Read every page, then sign at the bottom.
+                For {link.signer.name} to sign as {link.signer.role}. Read every page, then tap Start and
+                fill in each marked spot.
               </p>
             </div>
             <SignForm token={params.token} name={link.signer.name} fields={link.signer.fields} />

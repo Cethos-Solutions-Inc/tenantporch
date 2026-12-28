@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { DateDisplay } from "@/components/shared/date-display";
 import Link from "next/link";
 import { TenantMessageList } from "./message-list";
@@ -99,7 +100,9 @@ export default async function MessagesPage() {
 
   let usersById: Record<string, { first_name: string; last_name: string }> = {};
   if (userIds.size > 0) {
-    const { data: users } = await supabase
+    // Tenants can't read their landlord's profile, so only the names of the
+    // people in these messages are looked up with the service role.
+    const { data: users } = await createAdminClient()
       .from("rp_users")
       .select("id, first_name, last_name")
       .in("id", Array.from(userIds));

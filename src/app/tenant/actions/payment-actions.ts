@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { revalidatePath } from "next/cache";
 import { createNotification } from "@/lib/notifications";
 
@@ -37,11 +38,12 @@ export async function submitTenantPayment(formData: FormData) {
     const paymentMethod = formData.get("payment_method") as string;
     const notes = formData.get("notes") as string;
 
-    if (!leaseId || !amount) {
+    if (!leaseId || !(amount > 0)) {
       return { success: false, error: "Lease ID and amount are required" };
     }
 
-    const validMethods = ["etransfer", "cash", "cheque", "pad", "credit_card", "other"];
+    // No card here: the card surcharge stays off until it is confirmed as allowed.
+    const validMethods = ["etransfer", "cash", "cheque"];
     if (!paymentMethod || !validMethods.includes(paymentMethod)) {
       return { success: false, error: "A valid payment method is required" };
     }
@@ -67,7 +69,9 @@ export async function submitTenantPayment(formData: FormData) {
     const paymentForMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
 
     // Insert payment with status "pending" — landlord confirms later
-    const { data: payment, error: insertError } = await supabase
+    // Tenants have no INSERT policy on rp_payments, so nobody can record a
+    // confirmed payment themselves. The lease was checked above.
+    const { data: payment, error: insertError } = await createAdminClient()
       .from("rp_payments")
       .insert({
         lease_id: leaseId,

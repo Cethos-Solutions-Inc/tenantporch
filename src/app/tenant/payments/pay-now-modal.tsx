@@ -149,7 +149,7 @@ export function PayNowModal({
     { key: "etransfer", label: "Interac E-Transfer", icon: "swap_horiz", tag: "No Fee" },
     { key: "cheque", label: "Cheque", icon: "mail", tag: "No Fee" },
     { key: "cash", label: "Cash", icon: "payments" },
-    { key: "credit_card", label: "Credit / Debit Card", icon: "credit_card", tag: "Surcharge" },
+    // Card stays out until its surcharge is confirmed as allowed.
   ];
 
   return (

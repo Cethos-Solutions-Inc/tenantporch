@@ -1,6 +1,9 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { isLandlordsTenant } from "@/lib/landlord-tenants";
+import { saveIdDocument } from "@/lib/id-documents";
 import { revalidatePath } from "next/cache";
 import { createNotification } from "@/lib/notifications";
 
@@ -40,40 +43,13 @@ export async function saveTenantIdInfo(formData: FormData) {
       return { success: false, error: "Required fields: ID type, number, and name on document" };
     }
 
-    // Verify tenant belongs to landlord's properties
-    const { data: properties } = await supabase
-      .from("rp_properties")
-      .select("id")
-      .eq("landlord_id", rpUser.id);
-
-    if (!properties || properties.length === 0) {
-      return { success: false, error: "No properties found" };
-    }
-
-    const propertyIds = properties.map((p) => p.id);
-    const { data: leases } = await supabase
-      .from("rp_leases")
-      .select("id")
-      .in("property_id", propertyIds);
-
-    const leaseIds = (leases ?? []).map((l) => l.id);
-    if (leaseIds.length === 0) {
+    if (!(await isLandlordsTenant(supabase, rpUser.id, tenantId))) {
       return { success: false, error: "Tenant not found on your leases" };
     }
 
-    const { data: link } = await supabase
-      .from("rp_lease_tenants")
-      .select("id")
-      .eq("user_id", tenantId)
-      .in("lease_id", leaseIds)
-      .limit(1)
-      .single();
-
-    if (!link) {
-      return { success: false, error: "Tenant not found on your leases" };
-    }
-
-    const { error: updateError } = await supabase
+    // Landlords have no UPDATE policy on tenants' rows, so write with the
+    // service role now that the lease is checked.
+    const { error: updateError } = await createAdminClient()
       .from("rp_users")
       .update({
         id_type: idType,
@@ -143,36 +119,17 @@ export async function uploadTenantId(formData: FormData) {
       return { success: false, error: "File must be under 10MB" };
     }
 
-    const ext = file.name.split(".").pop() ?? "jpg";
-    const filePath = `id-documents/${tenantId}/${Date.now()}.${ext}`;
-
-    const { error: uploadError } = await supabase.storage
-      .from("documents")
-      .upload(filePath, file, { upsert: true });
-
-    if (uploadError) {
-      return { success: false, error: uploadError.message };
+    if (!(await isLandlordsTenant(supabase, rpUser.id, tenantId))) {
+      return { success: false, error: "Tenant not found on your leases" };
     }
 
-    const { data: urlData } = supabase.storage
-      .from("documents")
-      .getPublicUrl(filePath);
-
-    const { error: updateError } = await supabase
-      .from("rp_users")
-      .update({
-        id_document_url: urlData.publicUrl,
-        id_document_status: "pending",
-        id_uploaded_at: new Date().toISOString(),
-      })
-      .eq("id", tenantId);
-
-    if (updateError) {
-      return { success: false, error: updateError.message };
+    const saved = await saveIdDocument(tenantId, file);
+    if ("error" in saved) {
+      return { success: false, error: saved.error };
     }
 
     revalidatePath(`/admin/tenants/${tenantId}`);
-    return { success: true, url: urlData.publicUrl };
+    return { success: true, url: saved.url };
   } catch (error) {
     return {
       success: false,
@@ -206,7 +163,15 @@ export async function reviewTenantId(tenantId: string, action: "approved" | "rej
       return { success: false, error: "Not authorized" };
     }
 
-    const { data: updated, error: updateError } = await supabase
+    if (action !== "approved" && action !== "rejected") {
+      return { success: false, error: "Invalid review" };
+    }
+
+    if (!(await isLandlordsTenant(supabase, rpUser.id, tenantId))) {
+      return { success: false, error: "Tenant not found on your leases" };
+    }
+
+    const { data: updated, error: updateError } = await createAdminClient()
       .from("rp_users")
       .update({
         id_document_status: action,
@@ -220,8 +185,6 @@ export async function reviewTenantId(tenantId: string, action: "approved" | "rej
       return { success: false, error: updateError.message };
     }
 
-    // Row-level security skips rows without an error, so check one changed
-    // before telling the tenant.
     if (!updated?.length) {
       return { success: false, error: "The ID review could not be saved" };
     }

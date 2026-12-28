@@ -41,7 +41,7 @@ export default function NewMessagePage() {
   const [body, setBody] = useState("");
   const [isFormalNotice, setIsFormalNotice] = useState(false);
   const [noticeType, setNoticeType] = useState("entry_notice");
-  const [deliveryMethod, setDeliveryMethod] = useState("in_app");
+  const [deliveryMethod, setDeliveryMethod] = useState("portal");
 
   // Submission state
   const [submitting, setSubmitting] = useState(false);
@@ -347,10 +347,10 @@ export default function NewMessagePage() {
                     onChange={(e) => setDeliveryMethod(e.target.value)}
                     className="w-full pl-10 pr-10 py-3 bg-surface-container-low rounded-xl text-sm text-on-surface appearance-none focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all cursor-pointer"
                   >
-                    <option value="in_app">In-App</option>
+                    <option value="portal">Portal</option>
                     <option value="email">Email</option>
                     <option value="mail">Physical Mail</option>
-                    <option value="hand_delivered">Hand Delivered</option>
+                    <option value="personal">Hand Delivered</option>
                   </select>
                   <span className="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-lg pointer-events-none">
                     expand_more

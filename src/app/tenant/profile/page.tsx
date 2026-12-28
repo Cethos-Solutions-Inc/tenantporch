@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { idDocumentLink } from "@/lib/id-documents";
 import { DateDisplay } from "@/components/shared/date-display";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { ProfileForm } from "./profile-form";
@@ -188,7 +189,7 @@ export default async function ProfilePage() {
               id_place_of_issue: rpUser.id_place_of_issue,
               id_expiry_date: rpUser.id_expiry_date,
               id_name_on_document: rpUser.id_name_on_document,
-              id_document_url: rpUser.id_document_url,
+              id_document_url: await idDocumentLink(rpUser.id, rpUser.id_document_url),
               id_document_status: rpUser.id_document_status,
               id_uploaded_at: rpUser.id_uploaded_at,
               id_reviewed_at: rpUser.id_reviewed_at,

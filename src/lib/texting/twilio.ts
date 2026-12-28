@@ -1,13 +1,32 @@
 const API = "https://api.twilio.com/2010-04-01/Accounts";
 
+/** A phone number, or the ID of a Twilio messaging service. */
+function sender(): { From: string } | { MessagingServiceSid: string } | null {
+  const value = process.env.TWILIO_FROM_NUMBER?.trim() ?? "";
+  if (/^MG[0-9a-f]{32}$/i.test(value)) return { MessagingServiceSid: value };
+  const phone = normalizePhone(value);
+  return phone ? { From: phone } : null;
+}
+
 function config() {
   const sid = process.env.TWILIO_ACCOUNT_SID?.trim();
   const token = process.env.TWILIO_AUTH_TOKEN?.trim();
-  const from = normalizePhone(process.env.TWILIO_FROM_NUMBER ?? "");
+  const from = sender();
   return sid && token && from ? { sid, token, from } : null;
 }
 
 export const isTwilioConfigured = () => config() !== null;
+
+/** What to fix before texts can go out. Names settings, never their values. */
+export function twilioProblems() {
+  const problems = (["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER"] as const)
+    .filter((name) => !process.env[name]?.trim())
+    .map((name) => `${name} is missing or empty.`);
+  if (process.env.TWILIO_FROM_NUMBER?.trim() && !sender()) {
+    problems.push("TWILIO_FROM_NUMBER isn't a Canadian or US phone number, like +14035550123.");
+  }
+  return problems;
+}
 
 /** Turns a Canadian or US number, however it was typed, into +1XXXXXXXXXX. */
 export function normalizePhone(input: string) {
@@ -42,7 +61,7 @@ export async function sendSms(to: string, body: string): Promise<SendResult> {
   try {
     const { ok, data } = await call(
       "Messages.json",
-      new URLSearchParams({ To: to, From: settings.from, Body: body })
+      new URLSearchParams({ To: to, ...settings.from, Body: body })
     );
     if (ok) return { state: "accepted", sid: data.sid, status: data.status };
     const optedOut = data.code === OPTED_OUT;

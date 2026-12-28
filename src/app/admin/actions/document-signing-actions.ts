@@ -269,12 +269,11 @@ export async function sendDocumentForSignatures(
 
     // Notify tenants in-app
     for (const t of tenants) {
-      await createNotification(supabase, {
+      await createNotification({
         userId: t.id,
         title: "Document Sent for Signing",
         body: `"${leaseDoc.title}" for ${propertyAddress} has been sent for your signature.`,
-        type: "lease",
-        urgency: "high",
+        type: "document_uploaded",
       });
     }
 

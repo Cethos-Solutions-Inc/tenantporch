@@ -104,12 +104,11 @@ export async function recordPayment(formData: FormData) {
 
     // Notify tenant about the recorded payment
     if (tenantId) {
-      await createNotification(supabase, {
+      await createNotification({
         userId: tenantId,
         title: "Payment Recorded",
         body: `$${amount.toFixed(2)} payment has been recorded for your lease.`,
-        type: "payment",
-        urgency: "normal",
+        type: "payment_received",
       });
       await textTenant({
         landlordId: rpUser.id,
@@ -193,12 +192,11 @@ export async function updatePaymentStatus(paymentId: string, status: string) {
     // Notify tenant about the status change
     const tenantId = (payment as any).tenant_id;
     if (tenantId) {
-      await createNotification(supabase, {
+      await createNotification({
         userId: tenantId,
         title: "Payment Status Updated",
         body: `Your payment status has been changed to ${status}.`,
-        type: "payment",
-        urgency: "normal",
+        type: "general",
       });
       await textTenant({
         landlordId: rpUser.id,

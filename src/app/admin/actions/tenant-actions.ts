@@ -2,6 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
+import { createNotification } from "@/lib/notifications";
 
 /**
  * Save structured ID information for a tenant (admin-side).
@@ -205,25 +206,32 @@ export async function reviewTenantId(tenantId: string, action: "approved" | "rej
       return { success: false, error: "Not authorized" };
     }
 
-    const { error: updateError } = await supabase
+    const { data: updated, error: updateError } = await supabase
       .from("rp_users")
       .update({
         id_document_status: action,
         id_reviewed_at: new Date().toISOString(),
         id_reviewed_by: rpUser.id,
       })
-      .eq("id", tenantId);
+      .eq("id", tenantId)
+      .select("id");
 
     if (updateError) {
       return { success: false, error: updateError.message };
     }
 
+    // Row-level security skips rows without an error, so check one changed
+    // before telling the tenant.
+    if (!updated?.length) {
+      return { success: false, error: "The ID review could not be saved" };
+    }
+
     // Notify tenant
-    await supabase.from("rp_notifications").insert({
-      user_id: tenantId,
-      type: "id_review",
+    await createNotification({
+      userId: tenantId,
+      type: "general",
       title: action === "approved" ? "ID Verified" : "ID Rejected",
-      message:
+      body:
         action === "approved"
           ? "Your identification document has been verified by your landlord."
           : "Your identification document was not accepted. Please upload a clearer photo or a different document.",

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { stripe } from "@/lib/stripe";
 import { createClient } from "@supabase/supabase-js";
 import type Stripe from "stripe";
+import { createNotification } from "@/lib/notifications";
 
 // Use service role for webhook processing (no user context)
 function getAdminSupabase() {
@@ -106,35 +107,35 @@ export async function POST(req: NextRequest) {
                 .single();
 
               // Notify tenant
-              await supabase.from("rp_notifications").insert({
-                user_id: tenantId,
+              await createNotification({
+                userId: tenantId,
                 title: "ID Verification Requested",
                 body: "Your landlord has requested identity verification. Please complete it from your profile page.",
                 type: "general",
-                link: "/tenant/profile",
+                actionUrl: "/tenant/profile",
               });
 
               // Notify landlord
               const tenantName = tenantUser
                 ? `${tenantUser.first_name} ${tenantUser.last_name}`
                 : "your tenant";
-              await supabase.from("rp_notifications").insert({
-                user_id: landlordUserId,
+              await createNotification({
+                userId: landlordUserId,
                 title: "Verification Purchased",
                 body: `ID verification has been sent to ${tenantName}. They will be notified.`,
                 type: "general",
-                link: `/admin/tenants/${tenantId}`,
+                actionUrl: `/admin/tenants/${tenantId}`,
               });
             } catch (identityErr: any) {
               console.error(`Stripe Identity error for tenant ${tenantId}:`, identityErr?.message ?? identityErr);
 
               // Notify landlord about the failure
-              await supabase.from("rp_notifications").insert({
-                user_id: landlordUserId,
+              await createNotification({
+                userId: landlordUserId,
                 title: "Verification Setup Failed",
                 body: "ID verification could not be created. Stripe Identity may not be enabled on this account.",
                 type: "general",
-                link: `/admin/tenants/${tenantId}`,
+                actionUrl: `/admin/tenants/${tenantId}`,
               });
             }
           }
@@ -181,12 +182,12 @@ export async function POST(req: NextRequest) {
               .eq("id", landlordProfileId)
               .single();
             if (profileData) {
-              await supabase.from("rp_notifications").insert({
-                user_id: profileData.user_id,
+              await createNotification({
+                userId: profileData.user_id,
                 title: "Add-on Activated",
                 body: `Your ${addonSlug} add-on is now active.`,
                 type: "general",
-                link: "/admin/plan",
+                actionUrl: "/admin/plan",
               });
             }
           }
@@ -227,12 +228,11 @@ export async function POST(req: NextRequest) {
 
           // Notify the tenant
           if (tenantUserId) {
-            await supabase.from("rp_notifications").insert({
-              user_id: tenantUserId,
+            await createNotification({
+              userId: tenantUserId,
               title: "Payment Confirmed",
               body: `Your payment of $${(session.amount_total! / 100).toFixed(2)} has been processed successfully.`,
-              type: "payment",
-              urgency: "normal",
+              type: "payment_received",
             });
           }
         }
@@ -375,8 +375,8 @@ export async function POST(req: NextRequest) {
           }
 
           // Notify the tenant
-          await supabase.from("rp_notifications").insert({
-            user_id: rpUserId,
+          await createNotification({
+            userId: rpUserId,
             title: "ID Verified",
             body: "Your identity has been verified successfully.",
             type: "general",
@@ -395,12 +395,12 @@ export async function POST(req: NextRequest) {
           ));
 
           for (const landlordId of landlordIds) {
-            await supabase.from("rp_notifications").insert({
-              user_id: landlordId,
+            await createNotification({
+              userId: landlordId,
               title: "Tenant ID Verified",
               body: `A tenant's identity has been verified via Stripe Identity.`,
               type: "general",
-              link: `/admin/tenants/${rpUserId}`,
+              actionUrl: `/admin/tenants/${rpUserId}`,
             });
           }
         }
@@ -437,12 +437,12 @@ export async function POST(req: NextRequest) {
               .eq("stripe_session_id", session.id);
           }
 
-          await supabase.from("rp_notifications").insert({
-            user_id: rpUserId,
+          await createNotification({
+            userId: rpUserId,
             title: "ID Verification Failed",
             body: `Your identity verification could not be completed. Reason: ${reason}. Please try again.`,
             type: "general",
-            link: "/tenant/profile",
+            actionUrl: "/tenant/profile",
           });
         }
         break;

@@ -314,12 +314,11 @@ export async function sendAddendumForSigning(addendumId: string) {
     const propertyAddress =
       (addendum.rp_properties as any)?.address_line1 ?? "your property";
     for (const t of signingTenants) {
-      await createNotification(supabase, {
+      await createNotification({
         userId: t.id,
         title: "Addendum Ready for Signing",
         body: `A lease addendum "${addendum.title}" for ${propertyAddress} requires your signature.`,
-        type: "lease",
-        urgency: "high",
+        type: "document_uploaded",
       });
     }
 

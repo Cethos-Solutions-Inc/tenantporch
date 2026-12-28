@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { NextRequest, NextResponse } from "next/server";
+import { createNotification } from "@/lib/notifications";
 
 export async function POST(req: NextRequest) {
   try {
@@ -130,21 +131,21 @@ export async function POST(req: NextRequest) {
       .eq("id", invite.id);
 
     // Create welcome notification
-    await adminSupabase.from("rp_notifications").insert({
-      user_id: tenantUserId,
+    await createNotification({
+      userId: tenantUserId,
       type: "general",
       title: "Welcome to TenantPorch",
       body: "Your tenant portal is ready. Explore your dashboard to view your lease, payments, and more.",
-      link: "/tenant/dashboard",
+      actionUrl: "/tenant/dashboard",
     });
 
     // Notify landlord
-    await adminSupabase.from("rp_notifications").insert({
-      user_id: invite.landlord_id,
+    await createNotification({
+      userId: invite.landlord_id,
       type: "general",
       title: "Invitation Accepted",
       body: `${invite.first_name} ${invite.last_name} has accepted your invitation and joined the tenant portal.`,
-      link: "/admin/tenants",
+      actionUrl: "/admin/tenants",
     });
 
     return NextResponse.json({ success: true });

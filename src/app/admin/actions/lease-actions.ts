@@ -274,12 +274,11 @@ export async function createLease(formData: FormData) {
     // Notify tenants
     if (leaseTenants && leaseTenants.length > 0) {
       for (const tenant of leaseTenants) {
-        await createNotification(supabase, {
+        await createNotification({
           userId: tenant.user_id,
           title: "Lease Update",
           body: "Your lease has been created.",
-          type: "lease",
-          urgency: "high",
+          type: "general",
         });
       }
     }
@@ -602,12 +601,11 @@ export async function renewLease(leaseId: string, formData: FormData) {
     // Notify all tenants on the renewed lease
     if (oldTenants && oldTenants.length > 0) {
       for (const tenant of oldTenants) {
-        await createNotification(supabase, {
+        await createNotification({
           userId: tenant.user_id,
           title: "Lease Update",
           body: "Your lease has been renewed.",
-          type: "lease",
-          urgency: "high",
+          type: "general",
         });
       }
     }

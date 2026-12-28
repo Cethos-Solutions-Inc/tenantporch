@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendWelcomeEmail, sendInviteEmail } from "@/lib/email";
 import { revalidatePath } from "next/cache";
+import { createNotification } from "@/lib/notifications";
 
 function generateTempPassword(): string {
   const chars = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -155,12 +156,12 @@ export async function inviteTenant(data: {
       }
 
       // Create welcome notification
-      await adminSupabase.from("rp_notifications").insert({
-        user_id: tenantUserId,
+      await createNotification({
+        userId: tenantUserId,
         type: "general",
         title: "Welcome to TenantPorch",
         body: `Your landlord ${landlordName} has set up your tenant portal for ${propertyAddress}. Please change your password after logging in.`,
-        link: "/tenant/dashboard",
+        actionUrl: "/tenant/dashboard",
       });
     }
 

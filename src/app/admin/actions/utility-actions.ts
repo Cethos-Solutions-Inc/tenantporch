@@ -313,11 +313,11 @@ export async function recordUtilityPayment(billId: string, formData: FormData) {
     // Notify tenants
     const tenants = await getTenants(supabase, bill.lease_id);
     for (const tenant of tenants) {
-      await createNotification(supabase, {
+      await createNotification({
         userId: tenant.id,
         title: "Utility Payment Confirmed",
         body: `Your ${getUtilityLabel(bill.utility_type)} utility payment has been recorded.`,
-        type: "payment",
+        type: "payment_received",
       });
       await textTenant({
         landlordId: rpUser.id,
@@ -430,12 +430,11 @@ async function _sendBillToTenants(
 
   for (const tenant of tenants) {
     // In-app notification
-    await createNotification(supabase, {
+    await createNotification({
       userId: tenant.id,
       title: isReminder ? `Reminder: ${utilityLabel} Bill Due` : `${utilityLabel} Utility Bill`,
       body: `Your share: ${formatCurrencySimple(Number(bill.tenant_amount), currency)} — Due ${dueDateStr}`,
-      type: "payment",
-      urgency: isReminder ? "high" : "normal",
+      type: "utility_bill",
     });
     await textTenant({
       landlordId: rpUser.id,

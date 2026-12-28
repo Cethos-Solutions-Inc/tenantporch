@@ -232,12 +232,11 @@ export async function POST(req: NextRequest) {
       const tenant = lt.rp_users as any;
 
       // Create in-app notification
-      await createNotification(supabase, {
+      await createNotification({
         userId: tenant.id,
         title: "Security Deposit Return Statement",
         body: `A deposit return statement of ${deposit.currency_code} $${formattedRefund} has been prepared for ${propertyAddress}.`,
-        type: "lease",
-        urgency: "high",
+        type: "document_uploaded",
       });
       await textTenant({
         landlordId: rpUser.id,

@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { NextRequest, NextResponse } from "next/server";
 import { sendWelcomeEmail } from "@/lib/email";
+import { createNotification } from "@/lib/notifications";
 
 function generateTempPassword(): string {
   const chars = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -127,12 +128,12 @@ export async function POST(req: NextRequest) {
     }
 
     // Create notification for the landlord (activity log)
-    await supabase.from("rp_notifications").insert({
-      user_id: rpUser.id,
+    await createNotification({
+      userId: rpUser.id,
       type: "general",
       title: notificationTitle,
       body: notificationBody,
-      link: `/admin/applications/${applicationId}`,
+      actionUrl: `/admin/applications/${applicationId}`,
     });
 
     // --- Flow 1: On approval, auto-create tenant account ---

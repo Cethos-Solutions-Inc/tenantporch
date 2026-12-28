@@ -1,30 +1,48 @@
-import { SupabaseClient } from "@supabase/supabase-js";
+import { createAdminClient } from "@/lib/supabase/admin";
+
+/** The values rp_notifications_type_check allows. */
+export type NotificationType =
+  | "rent_due"
+  | "rent_overdue"
+  | "payment_received"
+  | "maintenance_update"
+  | "document_uploaded"
+  | "notice"
+  | "utility_bill"
+  | "screening_complete"
+  | "general";
 
 /**
- * Create a notification for a user.
+ * Create an in-app notification for a user.
  * This is a plain utility — NOT a server action.
- * Errors are silently caught so notifications never break the main flow.
+ *
+ * It writes with the service role because row-level security has no INSERT
+ * policy on rp_notifications: people can only read and update their own. The
+ * caller must therefore have checked that the sender may notify this user.
+ *
+ * Failures are logged, never thrown, so notifications can't break the main flow.
  */
-export async function createNotification(
-  supabase: SupabaseClient,
-  params: {
-    userId: string;
-    title: string;
-    body: string;
-    type: string; // 'payment' | 'maintenance' | 'message' | 'lease' | 'document' | 'system'
-    urgency?: string; // 'low' | 'normal' | 'high' | 'urgent' — defaults to 'normal'
-  }
-): Promise<void> {
+export async function createNotification(params: {
+  userId: string;
+  title: string;
+  body: string;
+  type: NotificationType;
+  actionUrl?: string;
+}): Promise<void> {
   try {
-    await supabase.from("rp_notifications").insert({
-      user_id: params.userId,
-      title: params.title,
-      body: params.body,
-      type: params.type,
-      urgency: params.urgency ?? "normal",
-      is_read: false,
-    });
-  } catch {
-    // Silently ignore — notifications should never break the main flow
+    const { error } = await createAdminClient()
+      .from("rp_notifications")
+      .insert({
+        user_id: params.userId,
+        title: params.title,
+        body: params.body,
+        type: params.type,
+        action_url: params.actionUrl ?? null,
+      });
+    if (error) {
+      console.error("Notification not saved:", params.title, error.message);
+    }
+  } catch (err) {
+    console.error("Notification not saved:", params.title, err);
   }
 }

@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { Sidebar, type NavItem } from "@/components/layout/sidebar";
 import { BottomTabs, type TabItem } from "@/components/layout/bottom-tabs";
 import { TopBar } from "@/components/layout/top-bar";
+import { FileViewer } from "@/components/layout/file-viewer";
 
 const tenantNav: NavItem[] = [
   { label: "Dashboard", href: "/tenant/dashboard", icon: "space_dashboard" },
@@ -96,10 +97,11 @@ export default async function TenantLayout({
             : null
         }
       />
-      <main className="lg:ml-64 pt-24 lg:pt-8 pb-24 lg:pb-8 px-4 md:px-8 min-h-screen">
+      <main className="lg:ml-64 pt-[calc(6rem+env(safe-area-inset-top))] lg:pt-8 pb-24 lg:pb-8 px-4 md:px-8 min-h-screen">
         <div className="max-w-7xl mx-auto">{children}</div>
       </main>
       <BottomTabs items={tenantTabs} />
+      <FileViewer />
     </div>
   );
 }

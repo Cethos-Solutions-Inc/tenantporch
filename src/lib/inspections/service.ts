@@ -64,9 +64,9 @@ async function leasesOf(landlordId: string, leaseId?: string): Promise<(LeaseInf
   });
 }
 
-/** Current leases, each with its move-in inspection if one was started. */
-export async function listInspections(landlordId: string) {
-  const leases = await leasesOf(landlordId);
+/** Current leases (of one property, if given), each with its move-in inspection if one was started. */
+export async function listInspections(landlordId: string, propertyId?: string) {
+  const leases = (await leasesOf(landlordId)).filter((lease) => !propertyId || lease.propertyId === propertyId);
   const { data, error } = await createDb()
     .from("rp_inspections")
     .select("id, lease_id, signing_request_id")

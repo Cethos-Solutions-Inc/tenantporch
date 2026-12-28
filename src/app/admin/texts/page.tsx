@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { TextsPanel } from "@/components/texting/texts-panel";
+import { AnswerText, TextsPanel } from "@/components/texting/texts-panel";
 import { ALBERTA_TIME } from "@/lib/pdf-signing/types";
 import { currentLandlord } from "@/lib/pdf-signing/service";
+import { listReplies } from "@/lib/texting/replies";
 import { getSettings, hasTexting, listTenants, listTexts, type TextMessage } from "@/lib/texting/service";
 import { twilioProblems } from "@/lib/texting/twilio";
 
@@ -51,11 +52,16 @@ export default async function TextsPage() {
     );
   }
 
-  const [settings, tenants, texts] = await Promise.all([
+  const [settings, tenants, sent, replies] = await Promise.all([
     getSettings(landlord.id),
     listTenants(landlord.id),
     listTexts(landlord.id),
+    listReplies(landlord.id),
   ]);
+  const texts = [
+    ...sent.map((text) => ({ ...text, reply: false as const })),
+    ...replies.map((text) => ({ ...text, reply: true as const })),
+  ].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   return (
     <section className="mx-auto max-w-4xl space-y-6 pb-24">
       {header}
@@ -64,23 +70,43 @@ export default async function TextsPage() {
         <h2 className="font-bold text-on-surface">Latest texts</h2>
         {texts.length === 0 && <p className="text-sm text-on-surface-variant">Nothing has been texted yet.</p>}
         <ul className="divide-y divide-outline-variant/20">
-          {texts.map((text) => (
-            <li key={text.id} className="space-y-1 py-3 text-sm">
-              <div className="flex flex-wrap justify-between gap-2">
-                <span className="font-semibold text-on-surface">
-                  {text.to_name} <span className="font-normal text-on-surface-variant">{text.to_phone}</span>
-                </span>
-                <span className="text-on-surface-variant">
-                  {KINDS[text.kind]}, {when(text.created_at)}
-                </span>
-              </div>
-              <p className="whitespace-pre-line break-words text-on-surface-variant">{text.body}</p>
-              <p className={text.error ? "text-error" : "text-on-surface-variant"}>
-                {STATUSES[text.status] ?? "On its way"}
-                {text.error && `: ${text.error}`}
-              </p>
-            </li>
-          ))}
+          {texts.map((text) =>
+            text.reply ? (
+              <li key={text.id} className="my-2 space-y-1 rounded-xl bg-surface-container-low p-4 text-sm">
+                <div className="flex flex-wrap justify-between gap-2">
+                  <span className="font-semibold text-on-surface">
+                    From {text.from_name ?? "an unknown number"}{" "}
+                    <span className="font-normal text-on-surface-variant">{text.from_phone}</span>
+                  </span>
+                  <span className="text-on-surface-variant">Received {when(text.created_at)}</span>
+                </div>
+                <p className="whitespace-pre-line break-words text-on-surface">{text.body}</p>
+                {text.pictures > 0 && (
+                  <p className="text-on-surface-variant">
+                    {text.pictures === 1 ? "1 picture" : `${text.pictures} pictures`}, sent to your email.
+                  </p>
+                )}
+                {text.email_error && <p className="text-error">Not emailed to you: {text.email_error}</p>}
+                <AnswerText replyId={text.id} name={text.from_name ?? text.from_phone} />
+              </li>
+            ) : (
+              <li key={text.id} className="space-y-1 py-3 text-sm">
+                <div className="flex flex-wrap justify-between gap-2">
+                  <span className="font-semibold text-on-surface">
+                    {text.to_name} <span className="font-normal text-on-surface-variant">{text.to_phone}</span>
+                  </span>
+                  <span className="text-on-surface-variant">
+                    {KINDS[text.kind]}, {when(text.created_at)}
+                  </span>
+                </div>
+                <p className="whitespace-pre-line break-words text-on-surface-variant">{text.body}</p>
+                <p className={text.error ? "text-error" : "text-on-surface-variant"}>
+                  {STATUSES[text.status] ?? "On its way"}
+                  {text.error && `: ${text.error}`}
+                </p>
+              </li>
+            )
+          )}
         </ul>
       </div>
     </section>

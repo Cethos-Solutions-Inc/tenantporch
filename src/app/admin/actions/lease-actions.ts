@@ -267,15 +267,21 @@ export async function createLease(formData: FormData) {
       }
     }
 
-    // Create security deposit record if deposit amount is set
-    if (securityDeposit > 0) {
-      await supabase.from("rp_security_deposits").insert({
-        lease_id: lease.id,
-        amount: securityDeposit,
-        currency_code: currencyCode,
-        received_date: depositPaidDate || new Date().toISOString().split("T")[0],
-        status: "held",
-      });
+    // Record the deposit as held once it has been paid. An unpaid deposit gets
+    // its record when the paid date is added on the lease's edit page.
+    if (securityDeposit > 0 && depositPaidDate) {
+      const { error: depositError } = await supabase
+        .from("rp_security_deposits")
+        .insert({
+          lease_id: lease.id,
+          amount: securityDeposit,
+          currency_code: currencyCode,
+          received_date: depositPaidDate,
+          status: "held",
+        });
+      if (depositError) {
+        console.error("Failed to save deposit record", depositError);
+      }
     }
 
     revalidatePath("/admin/properties");
@@ -329,7 +335,7 @@ export async function updateLease(leaseId: string, formData: FormData) {
     // Verify lease belongs to landlord's property
     const { data: lease, error: leaseError } = await supabase
       .from("rp_leases")
-      .select("id, property_id, rp_properties(landlord_id)")
+      .select("id, property_id, currency_code, rp_properties(landlord_id)")
       .eq("id", leaseId)
       .single();
 
@@ -420,32 +426,45 @@ export async function updateLease(leaseId: string, formData: FormData) {
       return { success: false, error: updateError.message };
     }
 
-    // Upsert security deposit record if deposit amount changed
+    // Keep the deposit record in step with the lease. A deposit that was already
+    // returned is left alone, so editing an old lease can't bring it back.
     const newDepositAmount = updateData.security_deposit ?? null;
     if (newDepositAmount !== null && newDepositAmount > 0) {
-      const { data: existingDeposit } = await supabase
+      const paidDate = updateData.deposit_paid_date as string | null | undefined;
+      const { data: deposits, error: readError } = await supabase
         .from("rp_security_deposits")
-        .select("id")
+        .select("id, status")
         .eq("lease_id", leaseId)
-        .eq("status", "held")
-        .maybeSingle();
+        .order("created_at", { ascending: false })
+        .limit(1);
+      const existingDeposit = deposits?.[0];
 
-      if (existingDeposit) {
-        await supabase
+      let depositError = readError;
+      if (!readError && existingDeposit?.status === "held") {
+        ({ error: depositError } = await supabase
           .from("rp_security_deposits")
           .update({
             amount: newDepositAmount,
-            received_date: updateData.deposit_paid_date || new Date().toISOString().split("T")[0],
+            ...(paidDate ? { received_date: paidDate } : {}),
           })
-          .eq("id", existingDeposit.id);
-      } else {
-        await supabase.from("rp_security_deposits").insert({
-          lease_id: leaseId,
-          amount: newDepositAmount,
-          currency_code: "CAD",
-          received_date: updateData.deposit_paid_date || new Date().toISOString().split("T")[0],
-          status: "held",
-        });
+          .eq("id", existingDeposit.id));
+      } else if (!readError && !existingDeposit && paidDate) {
+        ({ error: depositError } = await supabase
+          .from("rp_security_deposits")
+          .insert({
+            lease_id: leaseId,
+            amount: newDepositAmount,
+            currency_code: lease.currency_code || "CAD",
+            received_date: paidDate,
+            status: "held",
+          }));
+      }
+      if (depositError) {
+        console.error("Failed to save deposit record", depositError);
+        return {
+          success: false,
+          error: "The lease was saved, but its deposit record was not. Please try again.",
+        };
       }
     }
 

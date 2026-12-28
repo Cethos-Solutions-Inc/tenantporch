@@ -157,7 +157,7 @@ export async function POST(req: NextRequest) {
         return_method: returnMethod || null,
         return_reference: returnReference || null,
         returned_at: new Date().toISOString(),
-        status: "completed",
+        status: "returned",
         refund_reason: reasonText,
       })
       .select("id")
@@ -173,7 +173,7 @@ export async function POST(req: NextRequest) {
 
     // Create deduction records
     for (const d of parsedDeductions) {
-      await supabase.from("rp_deposit_deductions").insert({
+      const { error: deductionError } = await supabase.from("rp_deposit_deductions").insert({
         deposit_id: depositId,
         category: d.category || "other",
         description: d.description || "Deduction",
@@ -182,6 +182,9 @@ export async function POST(req: NextRequest) {
         evidence_url: d.evidenceUrl || null,
         evidence_urls: d.evidenceUrls ?? [],
       });
+      if (deductionError) {
+        console.error("Error saving deposit deduction:", deductionError);
+      }
     }
 
     // Update security deposit status

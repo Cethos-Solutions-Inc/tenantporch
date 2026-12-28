@@ -98,30 +98,31 @@ export function sendSignedCopy(input: {
   });
 }
 
-/** Passes a text someone sent to the portal's number on to the landlord. */
+/** Passes a text or WhatsApp message someone sent to the portal's number on to the landlord. */
 export function sendTextReply(input: {
   to: string;
-  from: string;
+  title: string;
+  channel: "sms" | "whatsapp";
   phone: string;
   body: string;
   stopped: boolean;
   missing: number;
   attachments: { filename: string; content: Buffer }[];
-  url: string;
+  button: { label: string; url: string };
 }) {
   return send({
     to: input.to,
-    subject: `Text from ${input.from}`,
+    subject: input.title,
     html: layout(
-      `Text from ${input.from}`,
+      input.title,
       [
         ...(input.body ? input.body.split(/\n+/) : []),
         ...(input.attachments.length ? ["The pictures they sent are attached."] : []),
         ...(input.missing ? ["A picture they sent couldn't be attached. You can see it in Twilio's message log."] : []),
-        ...(input.stopped ? ["They opted out, so the portal can't text them until they reply START."] : []),
-        `Sent from ${input.phone}. Answering this email won't reach them, so please reply from the portal.`,
+        ...(input.stopped ? ["They opted out, so the portal can't message them until they reply START."] : []),
+        `Sent by ${input.channel === "whatsapp" ? "WhatsApp" : "text"} from ${input.phone}. Answering this email won't reach them, so please reply from the portal.`,
       ],
-      { label: "Reply in the portal", url: input.url }
+      input.button
     ),
     attachments: input.attachments,
   });

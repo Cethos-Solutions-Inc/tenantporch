@@ -1,5 +1,6 @@
 "use server";
 
+import { fileSignedPdfs } from "@/lib/pdf-signing/service";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendWelcomeEmail, sendInviteEmail } from "@/lib/email";
@@ -156,6 +157,8 @@ export async function inviteTenant(data: {
     if (leaseTenantError) {
       return { success: false, error: `Failed to link tenant to lease: ${leaseTenantError.message}` };
     }
+
+    await fileSignedPdfs(rpUser.id);
 
     revalidatePath("/admin/tenants");
     revalidatePath(`/admin/properties/${data.propertyId}`);

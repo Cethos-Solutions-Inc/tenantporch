@@ -172,17 +172,17 @@ export default async function DocumentsPage() {
                           </p>
                         </div>
                         <div className="flex items-center gap-3 flex-shrink-0">
-                          <button className="p-2 hover:bg-surface-container text-primary transition-colors rounded-lg flex items-center gap-1 text-xs font-bold">
+                          <a
+                            href={doc.file_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="p-2 hover:bg-surface-container text-primary transition-colors rounded-lg flex items-center gap-1 text-xs font-bold"
+                          >
                             <span className="material-symbols-outlined text-[18px]">
                               visibility
                             </span>
                             View
-                          </button>
-                          <button className="p-2 hover:bg-surface-container text-primary transition-colors rounded-lg">
-                            <span className="material-symbols-outlined text-[18px]">
-                              download
-                            </span>
-                          </button>
+                          </a>
                         </div>
                       </div>
                     );

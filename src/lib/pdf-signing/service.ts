@@ -3,6 +3,7 @@ import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { canText, sendText, shorten } from "@/lib/texting/service";
 import { sendSignedCopy, sendSigningLink } from "./emails";
+import { fileSignedPdf, listFileable } from "./filing";
 import { buildSignedPdf } from "./stamp";
 import { answerOf, type ReportAnswer, type Signer, type SigningRequest } from "./types";
 
@@ -402,6 +403,7 @@ export async function advance(requestId: string, landlordId: string): Promise<st
       .eq("id", request.id);
     if (error) throw new Error(error.message);
     await logEvent(db, request.id, "completed", { detail: sha256(pdf) });
+    await fileSignedPdfs(landlordId);
   }
 
   const landlord = await landlordContact(db, request.landlord_id);
@@ -439,6 +441,36 @@ export async function advance(requestId: string, landlordId: string): Promise<st
     }
   }
   return problems.length ? problems.join("; ") : null;
+}
+
+/** Ids of signed PDFs that could be under Documents but aren't. */
+export async function listUnfiled(landlordId: string) {
+  const fileable = await listFileable(createAdminClient(), landlordId);
+  return fileable.map(({ request }) => request.id);
+}
+
+/** Puts one signed PDF under Documents because the landlord asked for it. */
+export async function saveToDocuments(requestId: string, landlordId: string) {
+  const db = createAdminClient();
+  const found = (await listFileable(db, landlordId)).find(({ request }) => request.id === requestId);
+  if (!found) throw new Error("This PDF is already under Documents, or its tenant isn't on one open lease");
+  await fileSignedPdf(db, landlordId, found, BUCKET);
+}
+
+/**
+ * Puts every new signed PDF under Documents. Run when signing finishes and when
+ * a tenant joins a lease, since people often sign before they have a login.
+ * Never throws: the landlord can still save the PDF from the Sign a PDF page.
+ */
+export async function fileSignedPdfs(landlordId: string) {
+  try {
+    const db = createAdminClient();
+    for (const found of await listFileable(db, landlordId)) {
+      if (!found.filedBefore) await fileSignedPdf(db, landlordId, found, BUCKET);
+    }
+  } catch (error) {
+    console.error("Signed PDFs not saved to Documents", landlordId, error);
+  }
 }
 
 export async function cancelRequest(requestId: string, landlordId: string) {

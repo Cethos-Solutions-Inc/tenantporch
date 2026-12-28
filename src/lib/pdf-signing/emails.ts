@@ -1,0 +1,98 @@
+import { Resend } from "resend";
+
+const FROM = "TenantPorch <noreply@tenantporch.com>";
+
+const escapeHtml = (text: string) =>
+  text.replace(
+    /[&<>"']/g,
+    (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!
+  );
+
+function layout(heading: string, paragraphs: string[], button?: { label: string; url: string }) {
+  const text = (html: string) =>
+    `<p style="color:#45464e;font-size:15px;line-height:1.6;margin:0 0 14px;">${html}</p>`;
+  return `<div style="font-family:Inter,-apple-system,sans-serif;max-width:560px;margin:0 auto;padding:32px 24px;">
+<h1 style="color:#273f4f;font-size:22px;margin:0 0 16px;">${escapeHtml(heading)}</h1>
+${paragraphs.map((p) => text(escapeHtml(p))).join("\n")}
+${
+  button
+    ? `<p style="margin:24px 0;"><a href="${escapeHtml(button.url)}" style="background:#e8732c;color:#ffffff;font-weight:700;font-size:15px;text-decoration:none;padding:13px 26px;border-radius:10px;display:inline-block;">${escapeHtml(button.label)}</a></p>
+${text(`If the button doesn't work, open this link:<br><a href="${escapeHtml(button.url)}" style="color:#273f4f;word-break:break-all;">${escapeHtml(button.url)}</a>`)}`
+    : ""
+}
+</div>`;
+}
+
+/**
+ * Unlike the app's other emails, these are never BCC'd: the link is what shows
+ * that the signer, and nobody else, signed.
+ */
+async function send(message: {
+  to: string;
+  replyTo: string;
+  subject: string;
+  html: string;
+  attachments?: { filename: string; content: Buffer }[];
+}) {
+  try {
+    const resend = new Resend(process.env.RESEND_API_KEY);
+    const { error } = await resend.emails.send({ from: FROM, ...message });
+    return error ? error.message : null;
+  } catch (error) {
+    return error instanceof Error ? error.message : "The email could not be sent";
+  }
+}
+
+/** Returns an error message, or null when the email was accepted. */
+export function sendSigningLink(input: {
+  to: string;
+  name: string;
+  title: string;
+  landlordName: string;
+  landlordEmail: string;
+  url: string;
+  expiresAt: string;
+  othersSigned: boolean;
+}) {
+  const expires = new Date(input.expiresAt).toLocaleDateString("en-CA", {
+    dateStyle: "long",
+    timeZone: "America/Edmonton",
+  });
+  return send({
+    to: input.to,
+    replyTo: input.landlordEmail,
+    subject: `Please sign: ${input.title}`,
+    html: layout(
+      "Your signature is needed",
+      [
+        `Hi ${input.name},`,
+        input.othersSigned
+          ? `"${input.title}" has been signed by everyone before you and is ready for your signature.`
+          : `${input.landlordName} has sent you "${input.title}" to read and sign online. You don't need an account.`,
+        `This link is only for you, so please don't forward it. It works until ${expires}.`,
+        "Once everyone has signed, you'll get the signed PDF by email.",
+      ],
+      { label: "Read and sign", url: input.url }
+    ),
+  });
+}
+
+export function sendSignedCopy(input: {
+  to: string;
+  name: string;
+  title: string;
+  landlordEmail: string;
+  filename: string;
+  pdf: Buffer;
+}) {
+  return send({
+    to: input.to,
+    replyTo: input.landlordEmail,
+    subject: `Signed: ${input.title}`,
+    html: layout("Everyone has signed", [
+      `Hi ${input.name},`,
+      `The signed copy of "${input.title}" is attached. Its last page records who signed and when. Please keep it for your records.`,
+    ]),
+    attachments: [{ filename: input.filename, content: input.pdf }],
+  });
+}

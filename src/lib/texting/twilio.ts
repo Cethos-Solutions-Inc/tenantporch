@@ -46,6 +46,16 @@ export function normalizePhone(input: string) {
   return /^[2-9]\d{2}[2-9]\d{6}$/.test(digits) ? `+1${digits}` : null;
 }
 
+/**
+ * WhatsApp's ID for someone, such as CA.1168518182450746. It stands in for the
+ * phone number when WhatsApp hides that. It is only used for our own number and
+ * changes if they change theirs.
+ */
+export function whatsAppId(input: string | null | undefined) {
+  const id = (input ?? "").trim().replace(/^whatsapp:/, "");
+  return /^[A-Z]{2}(\.ENT)?\.[A-Za-z0-9]{1,128}$/.test(id) ? id : null;
+}
+
 async function call(path: string, body?: URLSearchParams) {
   return request(`${API}/${config()!.sid}/${path}`, body);
 }

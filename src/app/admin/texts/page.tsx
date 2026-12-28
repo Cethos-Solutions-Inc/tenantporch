@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { AnswerText, TextsPanel } from "@/components/texting/texts-panel";
+import { AnswerText, TextsPanel, WhoIsThis } from "@/components/texting/texts-panel";
 import { ALBERTA_TIME } from "@/lib/pdf-signing/types";
 import { currentLandlord } from "@/lib/pdf-signing/service";
 import { listReplies } from "@/lib/texting/replies";
 import { getSettings, hasTexting, listTenants, listTexts, type TextMessage } from "@/lib/texting/service";
-import { isWhatsAppConfigured, twilioProblems } from "@/lib/texting/twilio";
+import { isWhatsAppConfigured, twilioProblems, whatsAppId } from "@/lib/texting/twilio";
 import { templateStatuses } from "@/lib/texting/whatsapp";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +27,7 @@ const STATUSES: Record<string, string> = {
   unknown: "May not have been sent",
 };
 
+const number = (phone: string) => (whatsAppId(phone) ? "number hidden" : phone);
 const when = (iso: string) =>
   new Date(iso).toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short", timeZone: ALBERTA_TIME });
 
@@ -65,6 +66,10 @@ export default async function TextsPage() {
     ...sent.map((text) => ({ ...text, reply: false as const })),
     ...replies.map((text) => ({ ...text, reply: true as const })),
   ].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  // Asked once for each hidden number, on its latest message.
+  const hidden = new Map(
+    [...replies].reverse().flatMap((reply) => (whatsAppId(reply.from_phone) ? [[reply.from_phone, reply.id]] : []))
+  );
   return (
     <section className="mx-auto max-w-4xl space-y-6 pb-24">
       {header}
@@ -78,8 +83,8 @@ export default async function TextsPage() {
               <li key={text.id} className="my-2 space-y-1 rounded-xl bg-surface-container-low p-4 text-sm">
                 <div className="flex flex-wrap justify-between gap-2">
                   <span className="font-semibold text-on-surface">
-                    From {text.from_name ?? "an unknown number"}{" "}
-                    <span className="font-normal text-on-surface-variant">{text.from_phone}</span>
+                    From {text.from_name ?? (text.profile_name ? `"${text.profile_name}"` : whatsAppId(text.from_phone) ? "someone" : "an unknown number")}{" "}
+                    <span className="font-normal text-on-surface-variant">{number(text.from_phone)}</span>
                   </span>
                   <span className="text-on-surface-variant">{text.channel === "whatsapp" ? "WhatsApp" : "Text"}, received {when(text.created_at)}</span>
                 </div>
@@ -90,13 +95,16 @@ export default async function TextsPage() {
                   </p>
                 )}
                 {text.email_error && <p className="text-error">Not emailed to you: {text.email_error}</p>}
-                <AnswerText replyId={text.id} name={text.from_name ?? text.from_phone} />
+                {hidden.get(text.from_phone) === text.id && (
+                  <WhoIsThis replyId={text.id} tenantId={text.tenant_id} tenants={tenants} />
+                )}
+                <AnswerText replyId={text.id} name={text.from_name ?? number(text.from_phone)} />
               </li>
             ) : (
               <li key={text.id} className="space-y-1 py-3 text-sm">
                 <div className="flex flex-wrap justify-between gap-2">
                   <span className="font-semibold text-on-surface">
-                    {text.to_name} <span className="font-normal text-on-surface-variant">{text.to_phone}</span>
+                    {text.to_name} <span className="font-normal text-on-surface-variant">{number(text.to_phone)}</span>
                   </span>
                   <span className="text-on-surface-variant">
                     {text.channel === "whatsapp" ? "WhatsApp" : "Text"}, {KINDS[text.kind].toLowerCase()}, {when(text.created_at)}

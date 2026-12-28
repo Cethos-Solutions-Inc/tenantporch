@@ -2,14 +2,18 @@ import { createNotification } from "@/lib/notifications";
 import { sendTextReply } from "@/lib/pdf-signing/emails";
 import { handleRenterMessage, REPAIR, type Outcome, type Renter } from "./repairs";
 import { appUrl, createDb, shorten, START_WORDS, STOP_WORDS, stopFor, switchFor } from "./service";
-import { fetchPicture, normalizePhone, type Channel } from "./twilio";
+import { fetchPicture, normalizePhone, whatsAppId, type Channel } from "./twilio";
 
 type Db = ReturnType<typeof createDb>;
 
 export interface TextReply {
   id: string;
+  tenant_id: string | null;
   from_name: string | null;
+  /** Or their WhatsApp ID, when WhatsApp hides the number. */
   from_phone: string;
+  /** The name they chose on WhatsApp, which could be anything. */
+  profile_name: string | null;
   channel: Channel;
   body: string;
   pictures: number;
@@ -17,20 +21,23 @@ export interface TextReply {
   created_at: string;
 }
 
-/** Everyone on a current or upcoming lease who has this number. */
-async function findRenters(db: Db, phone: string): Promise<Renter[]> {
-  if (!normalizePhone(phone)) return [];
-  const { data, error } = await db
+/** Everyone on a current or upcoming lease who has this number or WhatsApp ID. */
+async function findRenters(db: Db, address: string): Promise<(Renter & { whatsappId: string | null })[]> {
+  const id = whatsAppId(address);
+  if (!id && !normalizePhone(address)) return [];
+  const query = db
     .from("rp_lease_tenants")
     .select(
-      "rp_users!inner(id, first_name, last_name, email, phone), rp_leases!inner(status, rp_properties!inner(id, address_line1, landlord_id, rp_users!inner(first_name, last_name)))"
+      "rp_users!inner(id, first_name, last_name, email, phone, whatsapp_id), rp_leases!inner(status, rp_properties!inner(id, address_line1, landlord_id, rp_users!inner(first_name, last_name)))"
     )
-    .in("rp_leases.status", ["active", "draft"])
-    // Numbers are saved however they were typed, but always end the same way.
-    .like("rp_users.phone", `%${phone.slice(-4)}`);
+    .in("rp_leases.status", ["active", "draft"]);
+  const { data, error } = await (id
+    ? query.eq("rp_users.whatsapp_id", id)
+    : // Numbers are saved however they were typed, but always end the same way.
+      query.like("rp_users.phone", `%${address.slice(-4)}`));
   if (error) throw new Error(error.message);
   const rows = data as unknown as {
-    rp_users: { id: string; first_name: string; last_name: string; email: string; phone: string };
+    rp_users: { id: string; first_name: string; last_name: string; email: string; phone: string | null; whatsapp_id: string | null };
     rp_leases: {
       status: string;
       rp_properties: {
@@ -42,7 +49,7 @@ async function findRenters(db: Db, phone: string): Promise<Renter[]> {
     };
   }[];
   return rows
-    .filter(({ rp_users: user }) => normalizePhone(user.phone) === phone)
+    .filter(({ rp_users: user }) => id || normalizePhone(user.phone ?? "") === address)
     .sort((a, b) => a.rp_leases.status.localeCompare(b.rp_leases.status))
     .map(({ rp_users: user, rp_leases: { rp_properties: home } }) => ({
       id: user.id,
@@ -51,7 +58,38 @@ async function findRenters(db: Db, phone: string): Promise<Renter[]> {
       landlordName: `${home.rp_users.first_name} ${home.rp_users.last_name}`.trim() || "your landlord",
       propertyId: home.id,
       address: home.address_line1,
+      whatsappId: user.whatsapp_id,
     }));
+}
+
+/** Links a WhatsApp ID to one tenant, or to nobody. */
+async function saveWhatsAppId(db: Db, id: string, tenantId: string | null) {
+  const { error } = await db.from("rp_users").update({ whatsapp_id: null }).eq("whatsapp_id", id);
+  if (error) throw new Error(error.message);
+  if (!tenantId) return;
+  const { error: saveError } = await db.from("rp_users").update({ whatsapp_id: id }).eq("id", tenantId);
+  if (saveError) throw new Error(saveError.message);
+}
+
+/**
+ * Records which tenant a hidden number belongs to, as told by the landlord, who
+ * has already been checked to own both. Null means it isn't a tenant.
+ */
+export async function linkWhatsApp(landlordId: string, id: string, tenant: { id: string; name: string } | null) {
+  const db = createDb();
+  await saveWhatsAppId(db, id, tenant?.id ?? null);
+  const { data, error } = await db
+    .from("rp_text_replies")
+    .update({ tenant_id: tenant?.id ?? null, from_name: tenant?.name ?? null })
+    .eq("landlord_id", landlordId)
+    .eq("from_phone", id)
+    .select("body, created_at");
+  if (error) throw new Error(error.message);
+  // A STOP sent before anyone knew whose it was still counts.
+  const choice = data
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+    .find(({ body }) => STOP_WORDS.test(body) || START_WORDS.test(body));
+  if (tenant && choice && STOP_WORDS.test(choice.body)) await handleKeyword(db, tenant.id, choice.body, "whatsapp");
 }
 
 /** Who a text is for: the landlord who last texted that number. */
@@ -119,15 +157,21 @@ export async function receiveReply(fields: Record<string, string>): Promise<stri
   const channel: Channel = fields.From?.startsWith("whatsapp:") ? "whatsapp" : "sms";
   // Short codes, such as those that send login codes, stay as they are.
   const address = (fields.From ?? "").replace(/^whatsapp:/, "");
-  const phone = normalizePhone(address) ?? address;
+  const hiddenId = channel === "whatsapp" ? whatsAppId(address) : null;
+  const phone = hiddenId ?? normalizePhone(address) ?? address;
+  // Sent with every WhatsApp message, even when the number is there too.
+  const whatsappId = channel === "whatsapp" ? (whatsAppId(fields.ExternalUserId) ?? hiddenId) : null;
   const body = (fields.Body ?? "").trim();
-  const [renters, last] = await Promise.all([findRenters(db, phone), findLandlord(db, phone)]);
+  const [byAddress, last] = await Promise.all([findRenters(db, phone), findLandlord(db, phone)]);
+  const renters = byAddress.length || !whatsappId ? byAddress : await findRenters(db, whatsappId);
   // With two landlords, or two people on one number, the last one messaged wins.
   const renter =
     renters.find(({ id }) => id === last?.tenantId) ??
     renters.find(({ landlordId }) => landlordId === last?.landlordId) ??
     renters[0];
-  const owner = renter ? { landlordId: renter.landlordId, tenantId: renter.id, name: renter.name } : last;
+  // Only the landlord can say whose a hidden number is.
+  const sender = last && hiddenId ? { ...last, tenantId: null, name: null } : last;
+  const owner = renter ? { landlordId: renter.landlordId, tenantId: renter.id, name: renter.name } : sender;
   if (!owner) {
     console.error("Text from an unknown number has no landlord", fields.MessageSid);
     return null;
@@ -141,6 +185,7 @@ export async function receiveReply(fields: Record<string, string>): Promise<stri
       tenant_id: owner.tenantId,
       from_name: owner.name,
       from_phone: phone,
+      profile_name: (channel === "whatsapp" && fields.ProfileName?.trim().slice(0, 100)) || null,
       channel,
       body,
       pictures,
@@ -151,8 +196,16 @@ export async function receiveReply(fields: Record<string, string>): Promise<stri
   if (error?.code === "23505") return null;
   if (error) throw new Error(error.message);
 
+  // Kept while the number shows, so they are still known if WhatsApp hides it later.
+  if (renter && whatsappId && renter.whatsappId !== whatsappId) {
+    await saveWhatsAppId(db, whatsappId, renter.id).catch((problem) =>
+      console.error("WhatsApp ID not saved", saved.id, problem)
+    );
+  }
+
   const stopped = STOP_WORDS.test(body);
-  const from = owner.name ?? phone;
+  const unknown = hiddenId !== null && !owner.tenantId;
+  const from = owner.name ?? (hiddenId ? "a hidden number" : phone);
   const outcome = await respond();
   const title = outcome.notice?.title ?? `${channel === "whatsapp" ? "WhatsApp" : "Text"} from ${from}`;
   const url = outcome.notice?.url ?? `${appUrl()}/admin/texts`;
@@ -160,6 +213,12 @@ export async function receiveReply(fields: Record<string, string>): Promise<stri
   /** From here on the message is saved, so a problem must not lose it. */
   async function respond(): Promise<Outcome> {
     try {
+      if (unknown && stopped) {
+        return {
+          answer:
+            "I've passed this on. WhatsApp hides your mobile number from us, so messages stop once your landlord confirms who you are. To stop texts right away, send STOP as a text.",
+        };
+      }
       const keyword = await handleKeyword(db, owner!.tenantId, body, channel);
       if (keyword) return keyword;
       // Texts can be sent under someone else's number, so only WhatsApp logs requests.
@@ -167,8 +226,9 @@ export async function receiveReply(fields: Record<string, string>): Promise<stri
       if (renter) return await handleRenterMessage(db, renter, { body, pictures });
       if (!REPAIR.test(body)) return {};
       return {
-        answer:
-          "Thanks, I've passed this on. Maintenance requests can only be logged from the mobile number on a current lease.",
+        answer: unknown
+          ? "Thanks, I've passed this on. WhatsApp hides your mobile number from us, so I can't log a maintenance request until your landlord confirms who you are."
+          : "Thanks, I've passed this on. Maintenance requests can only be logged from the mobile number on a current lease.",
       };
     } catch (problem) {
       console.error("Message not handled", saved!.id, problem);
@@ -197,7 +257,8 @@ export async function receiveReply(fields: Record<string, string>): Promise<stri
         to: landlord.email,
         title,
         channel,
-        phone,
+        phone: hiddenId ? null : phone,
+        unknown,
         body,
         stopped,
         missing: pictures - attachments.length,
@@ -215,7 +276,7 @@ export async function receiveReply(fields: Record<string, string>): Promise<stri
 export async function listReplies(landlordId: string): Promise<TextReply[]> {
   const { data, error } = await createDb()
     .from("rp_text_replies")
-    .select("id, from_name, from_phone, channel, body, pictures, email_error, created_at")
+    .select("id, tenant_id, from_name, from_phone, profile_name, channel, body, pictures, email_error, created_at")
     .eq("landlord_id", landlordId)
     .order("created_at", { ascending: false })
     .limit(50);

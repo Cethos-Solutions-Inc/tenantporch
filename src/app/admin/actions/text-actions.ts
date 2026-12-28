@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { currentLandlord } from "@/lib/pdf-signing/service";
+import { linkWhatsApp } from "@/lib/texting/replies";
 import {
   createDb,
   hasTexting,
@@ -14,7 +15,7 @@ import {
   type TextResult,
   type TextSettings,
 } from "@/lib/texting/service";
-import { normalizePhone, type Channel } from "@/lib/texting/twilio";
+import { normalizePhone, whatsAppId, type Channel } from "@/lib/texting/twilio";
 
 const BAD_PHONE = "Enter a Canadian or US mobile number, like 403-555-0123";
 const fail = (error: string): TextResult => ({ ok: false, error });
@@ -97,6 +98,24 @@ export async function sendCustomText(input: z.input<typeof customSchema>) {
   });
 }
 
+/** Says which tenant a hidden WhatsApp number belongs to, or none. */
+export async function identifyWhatsApp(replyId: string, tenantId: string | null) {
+  return asLandlord(async (landlordId) => {
+    const { data: reply } = await createDb()
+      .from("rp_text_replies")
+      .select("from_phone")
+      .eq("id", z.string().uuid().parse(replyId))
+      .eq("landlord_id", landlordId)
+      .maybeSingle();
+    const id = whatsAppId(reply?.from_phone);
+    if (!id) return fail("That message could not be found");
+    const tenant = tenantId ? (await listTenants(landlordId)).find((item) => item.id === tenantId) : null;
+    if (tenant === undefined) return fail("That tenant isn't on one of your leases");
+    await linkWhatsApp(landlordId, id, tenant);
+    return { ok: true };
+  });
+}
+
 const replySchema = z.object({ replyId: z.string().uuid(), body: z.string().trim().min(1).max(480) });
 
 /** Answers someone who texted the landlord. */
@@ -114,7 +133,7 @@ export async function answerText(replyId: string, body: string) {
     return sendText({
       landlordId,
       tenantId: reply.tenant_id ?? undefined,
-      name: reply.from_name ?? reply.from_phone,
+      name: reply.from_name ?? (whatsAppId(reply.from_phone) ? "Someone on WhatsApp" : reply.from_phone),
       phone: reply.from_phone,
       kind: "custom",
       channel: reply.channel,

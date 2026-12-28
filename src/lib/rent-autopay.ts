@@ -1,5 +1,6 @@
 import type Stripe from "stripe";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { formatCurrency } from "@/lib/currency";
 import { stripe } from "@/lib/stripe";
 import {
   applicationFeePercent,
@@ -206,7 +207,7 @@ export async function createSetupSession(
     method,
     Number(autopay.card_fee_percent)
   );
-  const total = `$${(totalCents / 100).toFixed(2)} CAD`;
+  const total = `${formatCurrency(totalCents / 100)} CAD`;
   const metadata = {
     type: "rent_autopay",
     autopay_id: autopay.id,
@@ -223,9 +224,9 @@ export async function createSetupSession(
         acss_debit: {
           currency: "cad",
           mandate_options: {
+            // Stripe writes the schedule wording itself when default_for is set
+            // and rejects payment_schedule and interval_description.
             default_for: ["invoice", "subscription"],
-            payment_schedule: "combined",
-            interval_description: `On day ${autopay.due_day} of each month, and when you set this up if rent is already due`,
             transaction_type: "personal",
           },
         },
@@ -392,9 +393,11 @@ async function createSubscription(
   oneMonthOut.setUTCMonth(oneMonthOut.getUTCMonth() + 1);
   const timing: Partial<Stripe.SubscriptionCreateParams> = startNow
     ? {}
-    : anchor * 1000 < oneMonthOut.getTime() - 60 * 60 * 1000
+    : !dueNow && anchor * 1000 < oneMonthOut.getTime() - 60 * 60 * 1000
       ? { billing_cycle_anchor: anchor }
-      : // Stripe only allows an anchor within one billing period.
+      : // Stripe only allows an anchor within one billing period, and with an
+        // anchor it holds add_invoice_items back until the first cycle. A trial
+        // bills them today.
         { trial_end: anchor };
 
   const subscription = await stripe.subscriptions.create(
@@ -564,7 +567,7 @@ export async function recordRentInvoicePaid(
     await updateAutopay(admin, autopay.id, { status: "active", last_error: null });
   }
 
-  const paid = `$${(invoice.amount_paid / 100).toFixed(2)}`;
+  const paid = formatCurrency(invoice.amount_paid / 100);
   await notify(admin, autopay.tenant_id, "Rent Payment Received", `Your rent payment of ${paid} was collected.`, "/tenant/payments", "payment_received");
   await notifyLandlord(admin, autopay, "Rent Collected", `A rent payment of ${paid} was collected automatically.`, "payment_received");
   return true;
@@ -591,7 +594,7 @@ export async function recordRentInvoiceFailed(
   if (!autopay) return false;
   if (autopay.status !== "active" && autopay.status !== "past_due") return true;
 
-  const amount = `$${(invoice.amount_due / 100).toFixed(2)}`;
+  const amount = formatCurrency(invoice.amount_due / 100);
   await updateAutopay(admin, autopay.id, {
     status: "past_due",
     last_error: `A payment of ${amount} did not go through.`,

@@ -74,7 +74,7 @@ export default async function LeaseDocumentPage({
   // Fetch property owners (owners + signing authorities) for recipients
   const { data: propertyOwners } = await supabase
     .from("rp_property_owners")
-    .select("designation, rp_users!inner(first_name, last_name, email)")
+    .select("designation, first_name, last_name, email")
     .eq("property_id", lease.property_id)
     .in("designation", ["owner", "signing_authority"]);
 
@@ -82,8 +82,8 @@ export default async function LeaseDocumentPage({
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const landlordRecipients = propertyOwners && propertyOwners.length > 0
     ? propertyOwners.map((po: any, i: number) => ({
-        name: `${po.rp_users.first_name} ${po.rp_users.last_name}`,
-        email: po.rp_users.email,
+        name: `${po.first_name} ${po.last_name}`,
+        email: po.email,
         role: "landlord" as const,
         signingOrder: tenants.length + i + 1,
       }))

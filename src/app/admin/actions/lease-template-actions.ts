@@ -289,7 +289,7 @@ export async function applyTemplateToLease(
 
   const { data: propertyOwners } = await auth.supabase
     .from("rp_property_owners")
-    .select("designation, rp_users!inner(first_name, last_name, email, phone)")
+    .select("designation, first_name, last_name, email, phone")
     .eq("property_id", lease.property_id)
     .in("designation", ["owner", "signing_authority"]);
 
@@ -297,10 +297,10 @@ export async function applyTemplateToLease(
     propertyOwners && propertyOwners.length > 0
       ? // eslint-disable-next-line @typescript-eslint/no-explicit-any
         propertyOwners.map((o: any) => ({
-          first_name: o.rp_users.first_name,
-          last_name: o.rp_users.last_name,
-          email: o.rp_users.email,
-          phone: o.rp_users.phone,
+          first_name: o.first_name,
+          last_name: o.last_name,
+          email: o.email,
+          phone: o.phone,
           designation: o.designation,
         }))
       : undefined;

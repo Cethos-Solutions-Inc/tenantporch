@@ -18,7 +18,7 @@ export async function createProperty(formData: FormData) {
     // Look up rp_users record
     const { data: rpUser, error: rpUserError } = await supabase
       .from("rp_users")
-      .select("id")
+      .select("id, first_name, last_name, email, phone")
       .eq("auth_id", user.id)
       .single();
 
@@ -125,6 +125,22 @@ export async function createProperty(formData: FormData) {
 
     if (insertError) {
       return { success: false, error: insertError.message };
+    }
+
+    // List the landlord on the new property. Not worth failing the save over:
+    // they can add themselves from the property page.
+    const { error: ownerError } = await supabase.from("rp_property_owners").insert({
+      property_id: property.id,
+      user_id: rpUser.id,
+      first_name: rpUser.first_name,
+      last_name: rpUser.last_name,
+      email: rpUser.email.toLowerCase(),
+      phone: rpUser.phone,
+      designation: "owner",
+      is_primary: true,
+    });
+    if (ownerError) {
+      console.error("Could not list the landlord as owner:", ownerError.message);
     }
 
     // Increment property_count on landlord profile
@@ -349,12 +365,32 @@ export async function deleteProperty(propertyId: string) {
   }
 }
 
+const OWNER_DESIGNATIONS = ["owner", "property_manager", "signing_authority"];
+
 export async function addPropertyOwner(
   propertyId: string,
-  email: string,
-  designation: string
+  owner: {
+    firstName: string;
+    lastName: string;
+    email: string;
+    designation: string;
+  }
 ) {
   try {
+    const firstName = owner.firstName.trim();
+    const lastName = owner.lastName.trim();
+    const email = owner.email.toLowerCase().trim();
+
+    if (!firstName || !lastName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return {
+        success: false,
+        error: "First name, last name and a valid email address are required.",
+      };
+    }
+    if (!OWNER_DESIGNATIONS.includes(owner.designation)) {
+      return { success: false, error: "Invalid designation." };
+    }
+
     const supabase = await createClient();
     const {
       data: { user },
@@ -367,7 +403,7 @@ export async function addPropertyOwner(
 
     const { data: rpUser } = await supabase
       .from("rp_users")
-      .select("id")
+      .select("id, email, phone")
       .eq("auth_id", user.id)
       .single();
 
@@ -384,47 +420,34 @@ export async function addPropertyOwner(
       return { success: false, error: "Not authorized" };
     }
 
-    // Find user by email
-    const { data: targetUser } = await supabase
-      .from("rp_users")
-      .select("id, first_name, last_name, email")
-      .eq("email", email.toLowerCase().trim())
-      .single();
-
-    if (!targetUser) {
-      return {
-        success: false,
-        error: "No user found with that email address. They must have a TenantPorch account first.",
-      };
-    }
-
-    // Check if already an owner
-    const { data: existing } = await supabase
-      .from("rp_property_owners")
-      .select("id")
-      .eq("property_id", propertyId)
-      .eq("user_id", targetUser.id)
-      .single();
-
-    if (existing) {
-      return { success: false, error: "This user is already an owner of this property." };
-    }
+    // The landlord's own entry is linked to their account and is the primary one.
+    const isSelf = email === rpUser.email?.toLowerCase();
 
     const { error: insertError } = await supabase
       .from("rp_property_owners")
       .insert({
         property_id: propertyId,
-        user_id: targetUser.id,
-        designation,
-        is_primary: false,
+        user_id: isSelf ? rpUser.id : null,
+        first_name: firstName,
+        last_name: lastName,
+        email,
+        phone: isSelf ? rpUser.phone : null,
+        designation: owner.designation,
+        is_primary: isSelf,
       });
 
     if (insertError) {
-      return { success: false, error: insertError.message };
+      return {
+        success: false,
+        error:
+          insertError.code === "23505"
+            ? "Someone with this email address is already listed on this property."
+            : insertError.message,
+      };
     }
 
     revalidatePath(`/admin/properties/${propertyId}`);
-    return { success: true, ownerName: `${targetUser.first_name} ${targetUser.last_name}` };
+    return { success: true, ownerName: `${firstName} ${lastName}` };
   } catch (error) {
     return {
       success: false,

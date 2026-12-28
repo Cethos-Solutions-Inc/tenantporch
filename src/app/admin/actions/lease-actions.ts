@@ -170,7 +170,7 @@ export async function createLease(formData: FormData) {
     // Fetch property owners for lease document
     const { data: propertyOwners } = await supabase
       .from("rp_property_owners")
-      .select("designation, rp_users!inner(first_name, last_name, email, phone)")
+      .select("designation, first_name, last_name, email, phone")
       .eq("property_id", propertyId)
       .in("designation", ["owner", "signing_authority"]);
 
@@ -185,10 +185,10 @@ export async function createLease(formData: FormData) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const ownersData = propertyOwners && propertyOwners.length > 0
         ? propertyOwners.map((po: any) => ({
-            first_name: po.rp_users.first_name,
-            last_name: po.rp_users.last_name,
-            email: po.rp_users.email,
-            phone: po.rp_users.phone,
+            first_name: po.first_name,
+            last_name: po.last_name,
+            email: po.email,
+            phone: po.phone,
             designation: po.designation,
           }))
         : undefined;
@@ -856,7 +856,7 @@ export async function regenerateLeaseDocument(leaseId: string) {
     // Fetch property owners
     const { data: propertyOwners } = await supabase
       .from("rp_property_owners")
-      .select("designation, rp_users!inner(first_name, last_name, email, phone)")
+      .select("designation, first_name, last_name, email, phone")
       .eq("property_id", lease.property_id)
       .in("designation", ["owner", "signing_authority"]);
 
@@ -864,10 +864,10 @@ export async function regenerateLeaseDocument(leaseId: string) {
     const ownersData: OwnerData[] | undefined =
       propertyOwners && propertyOwners.length > 0
         ? propertyOwners.map((po: any) => ({
-            first_name: po.rp_users.first_name,
-            last_name: po.rp_users.last_name,
-            email: po.rp_users.email,
-            phone: po.rp_users.phone,
+            first_name: po.first_name,
+            last_name: po.last_name,
+            email: po.email,
+            phone: po.phone,
             designation: po.designation,
           }))
         : undefined;

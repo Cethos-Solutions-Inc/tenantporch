@@ -1,0 +1,374 @@
+import { createHash, randomBytes, randomUUID } from "crypto";
+import { createClient as createSupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@/lib/supabase/server";
+import { sendSignedCopy, sendSigningLink } from "./emails";
+import { buildSignedPdf } from "./stamp";
+import type { Signer, SigningRequest } from "./types";
+
+const BUCKET = "rp-signed-pdfs";
+
+/** Next caches fetches by default, and a stale signing status must never be used. */
+const createAdminClient = () =>
+  createSupabaseClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    { global: { fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }) } }
+  );
+
+type Db = ReturnType<typeof createAdminClient>;
+export type RequestWithSigners = SigningRequest & { signers: Signer[] };
+export interface Client {
+  ip: string | null;
+  userAgent: string | null;
+}
+
+export const sha256 = (data: Uint8Array | string) =>
+  createHash("sha256").update(data).digest("hex");
+
+export function clientOf(headers: Headers): Client {
+  return {
+    ip: headers.get("x-real-ip") ?? headers.get("x-forwarded-for")?.split(",")[0].trim() ?? null,
+    userAgent: headers.get("user-agent")?.slice(0, 400) ?? null,
+  };
+}
+
+/** The signed-in landlord, or null. */
+export async function currentLandlord() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return null;
+  const { data } = await supabase
+    .from("rp_users")
+    .select("id, first_name, last_name, email, role")
+    .eq("auth_id", user.id)
+    .single();
+  return data?.role === "landlord" ? data : null;
+}
+
+async function logEvent(
+  db: Db,
+  requestId: string,
+  action: string,
+  extra: { signerId?: string; client?: Client; detail?: string } = {}
+) {
+  const { error } = await db.from("rp_pdf_signing_events").insert({
+    request_id: requestId,
+    signer_id: extra.signerId ?? null,
+    action,
+    ip_address: extra.client?.ip ?? null,
+    user_agent: extra.client?.userAgent ?? null,
+    detail: extra.detail ?? null,
+  });
+  if (error) console.error("PDF signing event not saved", action, error.message);
+}
+
+async function withSigners(db: Db, request: SigningRequest): Promise<RequestWithSigners> {
+  const { data, error } = await db
+    .from("rp_pdf_signing_signers")
+    .select("*")
+    .eq("request_id", request.id)
+    .order("signing_order");
+  if (error) throw new Error(error.message);
+  return { ...request, signers: data as Signer[] };
+}
+
+export async function listRequests(landlordId: string) {
+  const db = createAdminClient();
+  const { data, error } = await db
+    .from("rp_pdf_signing_requests")
+    .select("*")
+    .eq("landlord_id", landlordId)
+    .order("created_at", { ascending: false });
+  if (error) throw new Error(error.message);
+  return Promise.all((data as SigningRequest[]).map((request) => withSigners(db, request)));
+}
+
+export async function getOwnRequest(id: string, landlordId: string) {
+  const db = createAdminClient();
+  const { data } = await db
+    .from("rp_pdf_signing_requests")
+    .select("*")
+    .eq("id", id)
+    .eq("landlord_id", landlordId)
+    .maybeSingle();
+  return data ? withSigners(db, data as SigningRequest) : null;
+}
+
+export async function downloadPdf(path: string) {
+  const { data, error } = await createAdminClient().storage.from(BUCKET).download(path);
+  if (error || !data) throw new Error("The PDF could not be loaded");
+  return new Uint8Array(await data.arrayBuffer());
+}
+
+async function landlordContact(db: Db, landlordId: string) {
+  const { data } = await db
+    .from("rp_users")
+    .select("first_name, last_name, email")
+    .eq("id", landlordId)
+    .single();
+  if (!data) throw new Error("Landlord not found");
+  return { name: `${data.first_name} ${data.last_name}`.trim(), email: data.email as string };
+}
+
+/** Emails a fresh link. Any link sent to this signer before stops working. */
+async function invite(db: Db, request: RequestWithSigners, signer: Signer) {
+  const token = randomBytes(32).toString("base64url");
+  const { data: invited, error } = await db
+    .from("rp_pdf_signing_signers")
+    .update({
+      status: "invited",
+      token_hash: sha256(token),
+      invited_at: new Date().toISOString(),
+      email_error: null,
+    })
+    .eq("id", signer.id)
+    .neq("status", "signed")
+    .select("id");
+  if (error) throw new Error(error.message);
+  if (!invited?.length) return null;
+
+  const landlord = await landlordContact(db, request.landlord_id);
+  const emailError = await sendSigningLink({
+    to: signer.email,
+    name: signer.name,
+    title: request.title,
+    landlordName: landlord.name,
+    landlordEmail: landlord.email,
+    url: `${request.app_origin}/sign/pdf/${token}`,
+    expiresAt: request.expires_at,
+    othersSigned: signer.signing_order > 1,
+  });
+  if (emailError) {
+    await db
+      .from("rp_pdf_signing_signers")
+      .update({ email_error: emailError })
+      .eq("id", signer.id);
+  }
+  await logEvent(db, request.id, emailError ? "link_email_failed" : "link_emailed", {
+    signerId: signer.id,
+    detail: emailError ?? signer.email,
+  });
+  return emailError;
+}
+
+export async function createRequest(input: {
+  landlordId: string;
+  title: string;
+  origin: string;
+  pdf: Uint8Array;
+  signers: Pick<Signer, "role" | "name" | "email" | "fields">[];
+}) {
+  const db = createAdminClient();
+  const id = randomUUID();
+  const path = `${id}/original.pdf`;
+  const upload = await db.storage
+    .from(BUCKET)
+    .upload(path, input.pdf, { contentType: "application/pdf" });
+  if (upload.error) throw new Error(`The PDF could not be saved: ${upload.error.message}`);
+
+  const { data: request, error } = await db
+    .from("rp_pdf_signing_requests")
+    .insert({
+      id,
+      landlord_id: input.landlordId,
+      title: input.title,
+      app_origin: input.origin,
+      original_path: path,
+      original_sha256: sha256(input.pdf),
+      expires_at: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
+    })
+    .select("*")
+    .single();
+  if (error) throw new Error(error.message);
+
+  const { error: signerError } = await db
+    .from("rp_pdf_signing_signers")
+    .insert(input.signers.map((s, i) => ({ ...s, request_id: id, signing_order: i + 1 })));
+  if (signerError) {
+    await db.from("rp_pdf_signing_requests").delete().eq("id", id);
+    throw new Error(signerError.message);
+  }
+
+  await logEvent(db, id, "created");
+  const full = await withSigners(db, request as SigningRequest);
+  return { id, emailError: await invite(db, full, full.signers[0]) };
+}
+
+export type SigningLink =
+  | { state: "invalid" | "expired" | "cancelled" | "signed" }
+  | { state: "open"; request: RequestWithSigners; signer: Signer };
+
+export async function openLink(token: string): Promise<SigningLink> {
+  const db = createAdminClient();
+  const { data: signer } = await db
+    .from("rp_pdf_signing_signers")
+    .select("*")
+    .eq("token_hash", sha256(token))
+    .maybeSingle();
+  if (!signer) return { state: "invalid" };
+  if (signer.status === "signed") return { state: "signed" };
+  const { data: request } = await db
+    .from("rp_pdf_signing_requests")
+    .select("*")
+    .eq("id", signer.request_id)
+    .single();
+  if (!request) return { state: "invalid" };
+  if (request.status === "cancelled") return { state: "cancelled" };
+  if (new Date(request.expires_at) < new Date()) return { state: "expired" };
+  return {
+    state: "open",
+    request: await withSigners(db, request as SigningRequest),
+    signer: signer as Signer,
+  };
+}
+
+export async function recordView(signer: Signer, client: Client) {
+  const db = createAdminClient();
+  if (!signer.viewed_at) {
+    await db
+      .from("rp_pdf_signing_signers")
+      .update({ viewed_at: new Date().toISOString() })
+      .eq("id", signer.id)
+      .is("viewed_at", null);
+  }
+  await logEvent(db, signer.request_id, "opened", { signerId: signer.id, client });
+}
+
+export async function sign(
+  token: string,
+  signature: { name: string; image: string; initials: string | null },
+  client: Client
+): Promise<{ ok: true; allSigned: boolean } | { ok: false; error: string }> {
+  const link = await openLink(token);
+  if (link.state !== "open") {
+    return { ok: false, error: "This link can no longer be used to sign. Reload the page for details." };
+  }
+  const { request, signer } = link;
+  if (signer.fields.some((field) => field.type === "initials") && !signature.initials) {
+    return { ok: false, error: "Please add your initials." };
+  }
+  const db = createAdminClient();
+
+  // Never take a signature on a file that differs from the one that was sent.
+  if (sha256(await downloadPdf(request.original_path)) !== request.original_sha256) {
+    await logEvent(db, request.id, "document_changed", { signerId: signer.id });
+    return { ok: false, error: "This document can't be signed. Please contact your landlord." };
+  }
+
+  const { data: signed, error } = await db
+    .from("rp_pdf_signing_signers")
+    .update({
+      status: "signed",
+      signed_at: new Date().toISOString(),
+      signed_name: signature.name,
+      signature_image: signature.image,
+      initials_image: signature.initials,
+      ip_address: client.ip,
+      user_agent: client.userAgent,
+    })
+    .eq("id", signer.id)
+    .eq("status", "invited")
+    .eq("token_hash", sha256(token))
+    .select("id");
+  if (error) return { ok: false, error: "Your signature could not be saved. Please try again." };
+  if (!signed?.length) return { ok: false, error: "This document was already signed with this link." };
+  await logEvent(db, request.id, "signed", { signerId: signer.id, client, detail: signature.name });
+
+  // The signature is saved. A failure from here on is the landlord's to retry.
+  const allSigned = signer.signing_order === request.signers.length;
+  try {
+    await advance(request.id, request.landlord_id);
+  } catch (error) {
+    console.error("PDF signing could not continue", request.id, error);
+    await logEvent(db, request.id, "next_step_failed", {
+      detail: error instanceof Error ? error.message : String(error),
+    });
+  }
+  return { ok: true, allSigned };
+}
+
+/**
+ * Does whatever the request needs next: emails the next signer a link, or
+ * makes and emails the signed copy. Safe to repeat. Returns email problems.
+ */
+export async function advance(requestId: string, landlordId: string): Promise<string | null> {
+  const db = createAdminClient();
+  const request = await getOwnRequest(requestId, landlordId);
+  if (!request) throw new Error("Signing request not found");
+  if (request.status === "cancelled") throw new Error("This signing request was cancelled");
+
+  const next = request.signers.find((signer) => signer.status !== "signed");
+  if (next) {
+    if (new Date(request.expires_at) < new Date()) {
+      throw new Error("This signing request has expired. Please send the document again.");
+    }
+    return invite(db, request, next);
+  }
+
+  let pdf: Uint8Array;
+  if (request.status === "completed") {
+    pdf = await downloadPdf(request.signed_path!);
+  } else {
+    pdf = await buildSignedPdf(await downloadPdf(request.original_path), request, request.signers);
+    const path = `${request.id}/signed.pdf`;
+    const upload = await db.storage
+      .from(BUCKET)
+      .upload(path, pdf, { contentType: "application/pdf", upsert: true });
+    if (upload.error) throw new Error(`The signed PDF could not be saved: ${upload.error.message}`);
+    const { error } = await db
+      .from("rp_pdf_signing_requests")
+      .update({
+        status: "completed",
+        signed_path: path,
+        signed_sha256: sha256(pdf),
+        completed_at: new Date().toISOString(),
+      })
+      .eq("id", request.id);
+    if (error) throw new Error(error.message);
+    await logEvent(db, request.id, "completed", { detail: sha256(pdf) });
+  }
+
+  const landlord = await landlordContact(db, request.landlord_id);
+  const problems: string[] = [];
+  for (const signer of request.signers) {
+    const emailError = await sendSignedCopy({
+      to: signer.email,
+      name: signer.name,
+      title: request.title,
+      landlordEmail: landlord.email,
+      filename: pdfFilename(request.title, true),
+      pdf: Buffer.from(pdf),
+    });
+    if (emailError) problems.push(`${signer.email}: ${emailError}`);
+    await db
+      .from("rp_pdf_signing_signers")
+      .update({ email_error: emailError })
+      .eq("id", signer.id);
+    await logEvent(db, request.id, emailError ? "copy_email_failed" : "copy_emailed", {
+      signerId: signer.id,
+      detail: emailError ?? signer.email,
+    });
+  }
+  return problems.length ? problems.join("; ") : null;
+}
+
+export async function cancelRequest(requestId: string, landlordId: string) {
+  const db = createAdminClient();
+  const { data, error } = await db
+    .from("rp_pdf_signing_requests")
+    .update({ status: "cancelled" })
+    .eq("id", requestId)
+    .eq("landlord_id", landlordId)
+    .eq("status", "sent")
+    .select("id");
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error("This signing request can't be cancelled");
+  await logEvent(db, requestId, "cancelled");
+}
+
+export function pdfFilename(title: string, signed: boolean) {
+  const slug = title.replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_|_$/g, "") || "Document";
+  return `${slug}${signed ? "_Signed" : ""}.pdf`;
+}

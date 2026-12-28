@@ -7,6 +7,8 @@ import { Breadcrumbs } from "@/components/shared/breadcrumbs";
 import { formatCurrency } from "@/lib/currency";
 import { getLeaseDisplayStatus } from "@/lib/lease-utils";
 import { ApplicationLinkCard } from "./application-link-card";
+import { InspectionRows } from "@/components/inspections/inspection-rows";
+import { listInspections } from "@/lib/inspections/service";
 import { PropertyOwnersSection } from "@/components/forms/property-owners-section";
 
 const METHOD_LABELS: Record<string, { label: string; icon: string }> = {
@@ -223,6 +225,8 @@ export default async function PropertyDetailPage({
 
   const existingToken = existingAppLink?.application_url_token ?? null;
 
+  const inspections = await listInspections(rpUser.id, propertyId);
+
   const fullAddress = `${property.address_line1}${property.address_line2 ? `, ${property.address_line2}` : ""}, ${property.city}, ${property.province_state} ${property.postal_code}`;
 
   return (
@@ -275,6 +279,17 @@ export default async function PropertyDetailPage({
               Edit Property
             </Link>
           </div>
+        </div>
+      </div>
+
+      {/* Inspections */}
+      <div className="bg-surface-container-lowest rounded-3xl p-6 md:p-8 shadow-ambient-sm">
+        <div className="flex items-center gap-3 mb-6">
+          <span className="material-symbols-outlined text-primary">fact_check</span>
+          <h2 className="font-headline font-bold text-xl">Move-in inspection</h2>
+        </div>
+        <div className="space-y-3">
+          <InspectionRows rows={inspections} onProperty />
         </div>
       </div>
 

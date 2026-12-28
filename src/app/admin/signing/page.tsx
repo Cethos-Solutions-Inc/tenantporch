@@ -17,6 +17,7 @@ function signerStatus(signer: Signer) {
   if (signer.signed_at) return `Signed ${when(signer.signed_at)}`;
   if (signer.status === "waiting") return "Gets a link after the tenant signs";
   if (signer.viewed_at) return `Opened ${when(signer.viewed_at)}, not signed yet`;
+  if (signer.email_error) return "Has no working link yet";
   return `Link emailed ${when(signer.invited_at!)}, not opened yet`;
 }
 

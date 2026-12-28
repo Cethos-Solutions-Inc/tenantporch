@@ -1,6 +1,10 @@
 import { createHmac, timingSafeEqual } from "crypto";
 
 const API = "https://api.twilio.com/2010-04-01/Accounts";
+const CONTENT_API = "https://content.twilio.com/v1/ContentAndApprovals?PageSize=200";
+
+export type Channel = "sms" | "whatsapp";
+export type Content = { body: string } | { templateSid: string; variables: Record<string, string> };
 
 /** A phone number, or the ID of a Twilio messaging service. */
 function sender(): { From: string } | { MessagingServiceSid: string } | null {
@@ -18,6 +22,12 @@ function config() {
 }
 
 export const isTwilioConfigured = () => config() !== null;
+
+/** WhatsApp is registered on the same phone number that sends the texts. */
+export function isWhatsAppConfigured() {
+  const settings = config();
+  return settings !== null && "From" in settings.from;
+}
 
 /** What to fix before texts can go out. Names settings, never their values. */
 export function twilioProblems() {
@@ -37,8 +47,12 @@ export function normalizePhone(input: string) {
 }
 
 async function call(path: string, body?: URLSearchParams) {
+  return request(`${API}/${config()!.sid}/${path}`, body);
+}
+
+async function request(url: string, body?: URLSearchParams) {
   const { sid, token } = config()!;
-  const response = await fetch(`${API}/${sid}/${path}`, {
+  const response = await fetch(url, {
     method: body ? "POST" : "GET",
     headers: { Authorization: `Basic ${Buffer.from(`${sid}:${token}`).toString("base64")}` },
     body,
@@ -57,19 +71,27 @@ export type SendResult =
 /** Twilio's code for a number that replied STOP. */
 const OPTED_OUT = 21610;
 
-export async function sendSms(to: string, body: string): Promise<SendResult> {
+export async function sendMessage(to: string, content: Content, channel: Channel): Promise<SendResult> {
   const settings = config();
-  if (!settings) return { state: "refused", error: "Twilio isn't set up yet", optedOut: false };
+  if (!settings || (channel === "whatsapp" && !("From" in settings.from))) {
+    return { state: "refused", error: "Twilio isn't set up yet", optedOut: false };
+  }
+  const address = (phone: string) => (channel === "whatsapp" ? `whatsapp:${phone}` : phone);
+  const from = "From" in settings.from ? { From: address(settings.from.From) } : settings.from;
+  const message: Record<string, string> =
+    "body" in content
+      ? { Body: content.body }
+      : { ContentSid: content.templateSid, ContentVariables: JSON.stringify(content.variables) };
   try {
     const { ok, data } = await call(
       "Messages.json",
-      new URLSearchParams({ To: to, ...settings.from, Body: body })
+      new URLSearchParams({ To: address(to), ...from, ...message })
     );
     if (ok) return { state: "accepted", sid: data.sid, status: data.status };
     const optedOut = data.code === OPTED_OUT;
     return {
       state: "refused",
-      error: optedOut ? "They replied STOP, so they can't be texted" : (data.message ?? "Twilio refused the text"),
+      error: optedOut ? "They replied STOP, so they can't be messaged" : (data.message ?? "Twilio refused the message"),
       optedOut,
     };
   } catch {
@@ -88,6 +110,29 @@ export async function fetchSmsStatus(sid: string) {
       status: data.status as string,
       error: code ? `${data.error_message ?? "Not delivered"}${code}` : null,
     };
+  } catch {
+    return null;
+  }
+}
+
+/** Every message template in the Twilio account, or null when they can't be read. */
+export async function fetchTemplates() {
+  if (!isWhatsAppConfigured()) return null;
+  try {
+    const { ok, data } = await request(CONTENT_API);
+    if (!ok) return null;
+    return (
+      data.contents as {
+        sid: string;
+        friendly_name: string;
+        approval_requests?: { status?: string; rejection_reason?: string };
+      }[]
+    ).map((template) => ({
+      sid: template.sid,
+      name: template.friendly_name,
+      status: template.approval_requests?.status ?? "unsubmitted",
+      reason: template.approval_requests?.rejection_reason || null,
+    }));
   } catch {
     return null;
   }

@@ -1,17 +1,27 @@
 import { createClient } from "@supabase/supabase-js";
 import { isFeatureAvailable } from "@/lib/feature-gates";
-import { fetchSmsStatus, isTwilioConfigured, normalizePhone, sendSms } from "./twilio";
+import {
+  fetchSmsStatus,
+  isTwilioConfigured,
+  isWhatsAppConfigured,
+  normalizePhone,
+  sendMessage,
+  type Channel,
+  type Content,
+} from "./twilio";
+import { fillTemplate, templateStatuses, type TemplateKey } from "./whatsapp";
 
 export type AutomaticKind = "documents" | "rent" | "updates";
 export type TextKind = AutomaticKind | "custom" | "test";
 export type TextSettings = Record<AutomaticKind, boolean>;
-export type TextResult = { ok: true } | { ok: false; error: string };
+export type TextResult = { ok: true } | { ok: false; error: string; uncertain?: boolean };
 
 export interface TextMessage {
   id: string;
   to_name: string;
   to_phone: string;
   kind: TextKind;
+  channel: Channel;
   body: string;
   status: string;
   error: string | null;
@@ -24,7 +34,18 @@ export interface TextableTenant {
   name: string;
   phone: string | null;
   on: boolean;
+  whatsapp: boolean;
+  /** Where they replied STOP, so only they can turn messages back on. */
+  stopped: Channel[];
 }
+
+/** A template and its blanks after the tenant's and landlord's names. */
+export type Template = { key: TemplateKey; values: string[] };
+
+const HOUR = 60 * 60 * 1000;
+/** Twilio's and WhatsApp's words for opting out and back in. */
+export const STOP_WORDS = /^\s*(stop|stopall|unsubscribe|cancel|end|quit|revoke|optout)\s*[.!]?\s*$/i;
+export const START_WORDS = /^\s*(start|unstop)\s*[.!]?\s*$/i;
 
 /** A stop on runaway costs, well above what one landlord needs. */
 const DAILY_LIMIT = 100;
@@ -101,7 +122,7 @@ export async function listTenants(landlordId: string, db: Db = createDb()): Prom
   const { data, error } = await db
     .from("rp_lease_tenants")
     .select(
-      "rp_users!inner(id, first_name, last_name, email, phone, notification_sms), rp_leases!inner(status, rp_properties!inner(landlord_id))"
+      "rp_users!inner(id, first_name, last_name, email, phone, notification_sms, notification_whatsapp, sms_stopped_at, whatsapp_stopped_at), rp_leases!inner(status, rp_properties!inner(landlord_id))"
     )
     .eq("rp_leases.rp_properties.landlord_id", landlordId)
     .in("rp_leases.status", ["active", "draft"]);
@@ -114,6 +135,9 @@ export async function listTenants(landlordId: string, db: Db = createDb()): Prom
       email: string;
       phone: string | null;
       notification_sms: boolean | null;
+      notification_whatsapp: boolean;
+      sms_stopped_at: string | null;
+      whatsapp_stopped_at: string | null;
     };
   }[];
   const tenants = rows.map(({ rp_users: user }) => ({
@@ -121,12 +145,55 @@ export async function listTenants(landlordId: string, db: Db = createDb()): Prom
     name: `${user.first_name} ${user.last_name}`.trim() || user.email,
     phone: user.phone,
     on: !!user.notification_sms,
+    whatsapp: user.notification_whatsapp,
+    stopped: [
+      ...(user.sms_stopped_at ? (["sms"] as const) : []),
+      ...(user.whatsapp_stopped_at ? (["whatsapp"] as const) : []),
+    ],
   }));
   return Array.from(new Map(tenants.map((tenant) => [tenant.id, tenant])).values());
 }
 
 /**
- * Sends one text and records it. Callers check that the landlord may text
+ * What WhatsApp allows right now: anything within a day of their last message,
+ * otherwise only an approved template.
+ */
+async function whatsAppContent(
+  db: Db,
+  phone: string,
+  names: { to: string; sender: string },
+  body: string,
+  template: Template
+): Promise<{ content: Content; saved: string } | { error: string }> {
+  if (!isWhatsAppConfigured()) return { error: "WhatsApp isn't set up yet" };
+  const { data: received, error } = await db
+    .from("rp_text_replies")
+    .select("body, created_at")
+    .eq("from_phone", phone)
+    .eq("channel", "whatsapp")
+    .order("created_at", { ascending: false })
+    .limit(50);
+  if (error) return { error: "The message could not be prepared" };
+  const choice = received.find(({ body: text }) => STOP_WORDS.test(text) || START_WORDS.test(text));
+  if (choice && STOP_WORDS.test(choice.body)) return { error: "They replied STOP, so they can't be messaged" };
+
+  // A few minutes short of a day, so the window can't close on the way.
+  if (received.length && Date.now() - Date.parse(received[0].created_at) < 23.9 * HOUR) {
+    const text = `${names.sender} (TenantPorch): ${body}`;
+    return { content: { body: text }, saved: text };
+  }
+  const statuses = await templateStatuses();
+  if (!statuses) return { error: "WhatsApp's message templates could not be read" };
+  const match = statuses.find(({ key }) => key === template.key)!;
+  if (match.status !== "approved" || !match.sid) {
+    return { error: "WhatsApp hasn't approved this kind of message yet" };
+  }
+  const filled = fillTemplate(template.key, [names.to, names.sender, ...template.values]);
+  return { content: { templateSid: match.sid, variables: filled.variables }, saved: filled.body };
+}
+
+/**
+ * Sends one message and records it. Callers check that the landlord may text
  * this person. secret is added to the text but not to the saved copy.
  */
 export async function sendText(input: {
@@ -138,6 +205,9 @@ export async function sendText(input: {
   body: string;
   secret?: string;
   dedupeKey?: string;
+  channel?: Channel;
+  /** For WhatsApp, when they haven't written in the last day. */
+  template?: Template;
 }): Promise<TextResult> {
   const phone = normalizePhone(input.phone);
   if (!phone) return { ok: false, error: "That isn't a Canadian or US phone number" };
@@ -162,6 +232,17 @@ export async function sendText(input: {
   const compose = (secret: string) =>
     plain(`${sender} (TenantPorch): ${input.body}${secret}\nReply STOP to opt out.`);
 
+  const channel = input.channel ?? "sms";
+  let content: Content = { body: compose(input.secret ? ` ${input.secret}` : "") };
+  let savedBody = compose(input.secret ? " [private link]" : "");
+  if (channel === "whatsapp") {
+    const names = { to: input.tenantId ? input.name.split(" ")[0] : "there", sender };
+    const template = input.template ?? { key: "update", values: [input.body] };
+    const allowed = await whatsAppContent(db, phone, names, input.body, template);
+    if ("error" in allowed) return { ok: false, error: allowed.error };
+    ({ content, saved: savedBody } = allowed);
+  }
+
   // Saved first, so a repeated key stops the second text before it is sent.
   const { data: saved, error } = await db
     .from("rp_text_messages")
@@ -171,15 +252,16 @@ export async function sendText(input: {
       to_name: input.name,
       to_phone: phone,
       kind: input.kind,
-      body: compose(input.secret ? " [private link]" : ""),
+      channel,
+      body: savedBody,
       dedupe_key: input.dedupeKey ?? null,
     })
     .select("id")
     .single();
-  if (error?.code === "23505") return { ok: false, error: "This text was already sent" };
+  if (error?.code === "23505") return { ok: false, error: "This was already sent", uncertain: true };
   if (error) return { ok: false, error: "The text could not be saved, so it wasn't sent" };
 
-  const result = await sendSms(phone, compose(input.secret ? ` ${input.secret}` : ""));
+  const result = await sendMessage(phone, content, channel);
   const { error: updateError } = await db
     .from("rp_text_messages")
     .update(
@@ -196,14 +278,34 @@ export async function sendText(input: {
   if (updateError) console.error("Text status not saved", saved.id, updateError.message);
 
   if (result.state === "refused" && result.optedOut && input.tenantId) {
-    await db.from("rp_users").update({ notification_sms: false }).eq("id", input.tenantId);
+    await db.from("rp_users").update({ [switchFor(channel)]: false, [stopFor(channel)]: new Date().toISOString() }).eq("id", input.tenantId);
   }
-  return result.state === "accepted" ? { ok: true } : { ok: false, error: result.error };
+  return result.state === "accepted" ? { ok: true }
+    : { ok: false, error: result.error, uncertain: result.state === "unknown" };
+}
+
+export const switchFor = (channel: Channel) =>
+  channel === "whatsapp" ? "notification_whatsapp" : "notification_sms";
+export const stopFor = (channel: Channel) =>
+  channel === "whatsapp" ? "whatsapp_stopped_at" : "sms_stopped_at";
+
+/** Messages a tenant on WhatsApp if they use it here, and by text otherwise. */
+export async function messageTenant(
+  tenant: TextableTenant,
+  input: { landlordId: string; kind: TextKind; body: string; dedupeKey?: string; template?: Template }
+): Promise<TextResult> {
+  if (!tenant.phone || !(tenant.on || tenant.whatsapp)) {
+    return { ok: false, error: "Turn on texts or WhatsApp for this tenant first" };
+  }
+  const message = { ...input, tenantId: tenant.id, name: tenant.name, phone: tenant.phone };
+  if (!tenant.whatsapp) return sendText(message);
+  const result = await sendText({ ...message, channel: "whatsapp" });
+  return result.ok || result.uncertain || !tenant.on ? result : sendText(message);
 }
 
 /**
- * Texts a tenant about something that just happened, if the landlord and the
- * tenant have texts on. Never throws, so it can't break what triggered it.
+ * Messages a tenant about something that just happened, if the landlord and the
+ * tenant have messages on. Never throws, so it can't break what triggered it.
  */
 export async function textTenant(input: {
   landlordId: string;
@@ -211,12 +313,13 @@ export async function textTenant(input: {
   kind: AutomaticKind;
   body: string;
   dedupeKey?: string;
+  template?: Template;
 }): Promise<TextResult> {
   try {
     if (!(await canText(input.landlordId, input.kind))) return { ok: false, error: "Texts are off" };
     const tenant = (await listTenants(input.landlordId)).find(({ id }) => id === input.tenantId);
-    if (!tenant?.on || !tenant.phone) return { ok: false, error: "Texts are off for this tenant" };
-    return await sendText({ ...input, name: tenant.name, phone: tenant.phone });
+    if (!tenant) return { ok: false, error: "They aren't on a current lease" };
+    return await messageTenant(tenant, input);
   } catch (error) {
     console.error("Tenant text failed", input.kind, error);
     return { ok: false, error: "The text could not be sent" };
@@ -228,7 +331,7 @@ export async function listTexts(landlordId: string): Promise<TextMessage[]> {
   const db = createDb();
   const { data, error } = await db
     .from("rp_text_messages")
-    .select("id, to_name, to_phone, kind, body, status, error, twilio_sid, created_at")
+    .select("id, to_name, to_phone, kind, channel, body, status, error, twilio_sid, created_at")
     .eq("landlord_id", landlordId)
     .order("created_at", { ascending: false })
     .limit(50);

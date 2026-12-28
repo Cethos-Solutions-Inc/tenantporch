@@ -7,12 +7,14 @@ import {
   createDb,
   hasTexting,
   listTenants,
+  messageTenant,
   saveSettings,
   sendText,
+  switchFor,
   type TextResult,
   type TextSettings,
 } from "@/lib/texting/service";
-import { normalizePhone } from "@/lib/texting/twilio";
+import { normalizePhone, type Channel } from "@/lib/texting/twilio";
 
 const BAD_PHONE = "Enter a Canadian or US mobile number, like 403-555-0123";
 const fail = (error: string): TextResult => ({ ok: false, error });
@@ -41,29 +43,33 @@ export async function saveTextSettings(settings: TextSettings) {
   });
 }
 
-export async function setTenantTexts(tenantId: string, phone: string, on: boolean) {
+export async function setTenantTexts(tenantId: string, phone: string, channel: Channel, on: boolean) {
   return asLandlord(async (landlordId) => {
-    if (!(await listTenants(landlordId)).some(({ id }) => id === tenantId)) {
-      return fail("That tenant isn't on one of your leases");
-    }
+    const tenant = (await listTenants(landlordId)).find(({ id }) => id === tenantId);
+    if (!tenant) return fail("That tenant isn't on one of your leases");
+    if (on && tenant.stopped.includes(channel)) return fail("They replied STOP. Only they can turn messages back on, by sending START.");
     const number = normalizePhone(phone);
     if (on && !number) return fail(BAD_PHONE);
     const { error } = await createDb()
       .from("rp_users")
-      .update({ notification_sms: on, ...(number ? { phone: number } : {}) })
+      .update({
+        [switchFor(channel)]: on,
+        ...(number ? { phone: number } : {}),
+      })
       .eq("id", tenantId);
     return error ? fail("The change could not be saved") : { ok: true };
   });
 }
 
-export async function sendTestText(phone: string) {
+export async function sendTestText(phone: string, channel: Channel) {
   return asLandlord((landlordId) =>
     sendText({
       landlordId,
       name: "You (test)",
       phone,
       kind: "test",
-      body: "This is a test. Texts from your portal are working.",
+      channel: channel === "whatsapp" ? "whatsapp" : "sms",
+      body: "This is a test. Messages from your portal are working.",
     })
   );
 }
@@ -86,8 +92,8 @@ export async function sendCustomText(input: z.input<typeof customSchema>) {
       return sendText({ landlordId, name: to.name, phone: to.phone, kind: "custom", body });
     }
     const tenant = (await listTenants(landlordId)).find(({ id }) => id === to.tenantId);
-    if (!tenant?.on || !tenant.phone) return fail("Turn on texts for this tenant first");
-    return sendText({ landlordId, tenantId: tenant.id, name: tenant.name, phone: tenant.phone, kind: "custom", body });
+    if (!tenant) return fail("That tenant isn't on one of your leases");
+    return messageTenant(tenant, { landlordId, kind: "custom", body });
   });
 }
 
@@ -100,7 +106,7 @@ export async function answerText(replyId: string, body: string) {
     if (!parsed.success) return fail("Write a message first");
     const { data: reply } = await createDb()
       .from("rp_text_replies")
-      .select("tenant_id, from_name, from_phone")
+      .select("tenant_id, from_name, from_phone, channel")
       .eq("id", parsed.data.replyId)
       .eq("landlord_id", landlordId)
       .maybeSingle();
@@ -111,6 +117,7 @@ export async function answerText(replyId: string, body: string) {
       name: reply.from_name ?? reply.from_phone,
       phone: reply.from_phone,
       kind: "custom",
+      channel: reply.channel,
       body: parsed.data.body,
     });
   });

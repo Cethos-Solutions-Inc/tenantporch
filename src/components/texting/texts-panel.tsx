@@ -10,6 +10,8 @@ import {
   setTenantTexts,
 } from "@/app/admin/actions/text-actions";
 import type { AutomaticKind, TextableTenant, TextResult, TextSettings } from "@/lib/texting/service";
+import type { Channel } from "@/lib/texting/twilio";
+import type { TemplateKey, TemplateStatus } from "@/lib/texting/whatsapp";
 
 const card = "space-y-4 rounded-2xl bg-surface-container-lowest p-6 shadow-ambient-sm";
 const input = "w-full rounded-xl bg-surface-container-low px-4 py-3 text-sm font-normal";
@@ -54,21 +56,25 @@ export function TextsPanel({
   problems,
   settings,
   tenants,
+  templates,
 }: {
   problems: string[];
   settings: TextSettings;
   tenants: TextableTenant[];
+  templates: TemplateStatus[] | null;
 }) {
   const ready = problems.length === 0;
   return (
     <>
       <TestText problems={problems} />
+      {ready && <WhatsAppStatus templates={templates} />}
       <AutomaticTexts settings={settings} />
       <div className={card}>
         <div>
-          <h2 className="font-bold text-on-surface">Who gets texts</h2>
+          <h2 className="font-bold text-on-surface">Who gets messages</h2>
           <p className="text-sm text-on-surface-variant">
-            Turn this on only for tenants who agreed to get texts. They can reply STOP at any time.
+            Turn these on only for tenants who agreed to them. With both on, WhatsApp is used and a text is sent only
+            if WhatsApp refuses the message. They can reply STOP at any time.
           </p>
         </div>
         {tenants.length === 0 && (
@@ -77,10 +83,10 @@ export function TextsPanel({
           </p>
         )}
         {tenants.map((tenant) => (
-          <TenantRow key={`${tenant.id}-${tenant.phone}-${tenant.on}`} tenant={tenant} />
+          <TenantRow key={`${tenant.id}-${tenant.phone}-${tenant.on}-${tenant.whatsapp}`} tenant={tenant} />
         ))}
       </div>
-      <CustomText ready={ready} tenants={tenants.filter((tenant) => tenant.on && tenant.phone)} />
+      <CustomText ready={ready} tenants={tenants.filter((tenant) => (tenant.on || tenant.whatsapp) && tenant.phone)} />
     </>
   );
 }
@@ -102,9 +108,17 @@ function TestText({ problems }: { problems: string[] }) {
             type="button"
             className={button}
             disabled={busy || !phone.trim()}
-            onClick={() => run(() => sendTestText(phone), "Test text sent")}
+            onClick={() => run(() => sendTestText(phone, "sms"), "Test text sent")}
           >
             Send me a test
+          </button>
+          <button
+            type="button"
+            className={button}
+            disabled={busy || !phone.trim()}
+            onClick={() => run(() => sendTestText(phone, "whatsapp"), "WhatsApp test sent")}
+          >
+            Test WhatsApp
           </button>
         </div>
       ) : (
@@ -121,11 +135,55 @@ function TestText({ problems }: { problems: string[] }) {
   );
 }
 
+const TEMPLATE_LABELS: Record<TemplateKey, string> = {
+  rent: "Rent reminders",
+  maintenance: "Maintenance progress",
+  update: "Everything else, including your own messages",
+};
+
+const TEMPLATE_STATUSES: Record<string, string> = {
+  approved: "Approved",
+  pending: "Waiting for WhatsApp",
+  received: "Waiting for WhatsApp",
+  rejected: "Refused by WhatsApp",
+  paused: "Paused by WhatsApp",
+  disabled: "Switched off by WhatsApp",
+};
+
+function WhatsAppStatus({ templates }: { templates: TemplateStatus[] | null }) {
+  return (
+    <div className={card}>
+      <div>
+        <h2 className="font-bold text-on-surface">WhatsApp</h2>
+        <p className="text-sm text-on-surface-variant">
+          You can write anything within 24 hours of someone&apos;s last WhatsApp message. Outside that, WhatsApp must
+          have approved the kind of message first. Tenants can report something that needs fixing by sending REPAIR.
+        </p>
+      </div>
+      {templates ? (
+        <ul className="space-y-1 text-sm">
+          {templates.map(({ key, status, reason }) => (
+            <li key={key} className="flex flex-wrap justify-between gap-2">
+              <span className="font-semibold text-on-surface">{TEMPLATE_LABELS[key]}</span>
+              <span className={status === "rejected" ? "text-error" : "text-on-surface-variant"}>
+                {TEMPLATE_STATUSES[status] ?? "Not sent for approval"}
+                {reason && `: ${reason}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-error">WhatsApp&apos;s approvals can&apos;t be read right now.</p>
+      )}
+    </div>
+  );
+}
+
 function AutomaticTexts({ settings }: { settings: TextSettings }) {
   const { busy, run } = useAction();
   return (
     <div className={card}>
-      <h2 className="font-bold text-on-surface">What gets texted automatically</h2>
+      <h2 className="font-bold text-on-surface">What gets sent automatically</h2>
       {AUTOMATIC.map(({ kind, label, detail }) => (
         <label key={kind} className="flex items-start gap-3 text-sm">
           <input
@@ -151,8 +209,11 @@ function AutomaticTexts({ settings }: { settings: TextSettings }) {
 function TenantRow({ tenant }: { tenant: TextableTenant }) {
   const { busy, run } = useAction();
   const [phone, setPhone] = useState(tenant.phone ?? "");
-  const save = (on: boolean) =>
-    run(() => setTenantTexts(tenant.id, phone, on), on ? `Texts are on for ${tenant.name}` : "Saved");
+  const save = (channel: Channel, on: boolean) =>
+    run(
+      () => setTenantTexts(tenant.id, phone, channel, on),
+      on ? `${channel === "whatsapp" ? "WhatsApp is" : "Texts are"} on for ${tenant.name}` : "Saved"
+    );
   return (
     <div className="flex flex-wrap items-center gap-3 text-sm">
       <span className="min-w-40 flex-1 font-semibold text-on-surface">{tenant.name}</span>
@@ -164,8 +225,8 @@ function TenantRow({ tenant }: { tenant: TextableTenant }) {
         onChange={(e) => setPhone(e.target.value)}
         className={`${input} sm:w-48`}
       />
-      {tenant.on && phone !== (tenant.phone ?? "") && (
-        <button type="button" disabled={busy} onClick={() => save(true)} className="font-semibold text-primary underline">
+      {(tenant.on || tenant.whatsapp) && phone !== (tenant.phone ?? "") && (
+        <button type="button" disabled={busy} onClick={() => save(tenant.whatsapp ? "whatsapp" : "sms", true)} className="font-semibold text-primary underline">
           Save number
         </button>
       )}
@@ -174,11 +235,27 @@ function TenantRow({ tenant }: { tenant: TextableTenant }) {
           type="checkbox"
           className="h-4 w-4"
           checked={tenant.on}
-          disabled={busy}
-          onChange={(e) => save(e.target.checked)}
+          disabled={busy || tenant.stopped.includes("sms")}
+          onChange={(e) => save("sms", e.target.checked)}
         />
         Texts on
       </label>
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          className="h-4 w-4"
+          checked={tenant.whatsapp}
+          disabled={busy || tenant.stopped.includes("whatsapp")}
+          onChange={(e) => save("whatsapp", e.target.checked)}
+        />
+        WhatsApp on
+      </label>
+      {tenant.stopped.length > 0 && (
+        <p className="w-full text-on-surface-variant">
+          They replied STOP {tenant.stopped.map((channel) => (channel === "sms" ? "to a text" : "on WhatsApp")).join(" and ")},
+          and can send START the same way to turn it back on.
+        </p>
+      )}
     </div>
   );
 }
@@ -195,17 +272,17 @@ function CustomText({ ready, tenants }: { ready: boolean; tenants: TextableTenan
 
   return (
     <div className={card}>
-      <h2 className="font-bold text-on-surface">Send a text</h2>
+      <h2 className="font-bold text-on-surface">Send a message</h2>
       <label className="block text-sm font-semibold">
         To
         <select value={to} onChange={(e) => setTo(e.target.value)} className={`mt-1 ${input}`}>
-          <option value="">Choose who to text</option>
+          <option value="">Choose who to message</option>
           {tenants.map((tenant) => (
             <option key={tenant.id} value={tenant.id}>
-              {tenant.name}
+              {tenant.name} ({tenant.whatsapp ? "WhatsApp" : "text"})
             </option>
           ))}
-          <option value={SOMEONE_ELSE}>Someone not in the portal</option>
+          <option value={SOMEONE_ELSE}>Someone not in the portal (text)</option>
         </select>
       </label>
       {other && (
@@ -235,7 +312,7 @@ function CustomText({ ready, tenants }: { ready: boolean; tenants: TextableTenan
         />
       </label>
       <p className="text-sm text-on-surface-variant">
-        Your name goes at the start, and &quot;Reply STOP to opt out&quot; at the end.
+        Your name goes at the start. Texts and first WhatsApp messages also say how to opt out.
       </p>
       <button
         type="button"
@@ -245,12 +322,12 @@ function CustomText({ ready, tenants }: { ready: boolean; tenants: TextableTenan
           run(
             () =>
               sendCustomText({ body, to: other ? { name, phone, agreed: true } : { tenantId: to } }),
-            "Text sent",
+            "Message sent",
             () => setBody("")
           )
         }
       >
-        Send text
+        Send message
       </button>
     </div>
   );
@@ -285,7 +362,7 @@ export function AnswerText({ replyId, name }: { replyId: string; name: string })
         type="button"
         className={button}
         disabled={busy || !body.trim()}
-        onClick={() => run(() => answerText(replyId, body), "Text sent", done)}
+        onClick={() => run(() => answerText(replyId, body), "Message sent", done)}
       >
         Send reply
       </button>

@@ -158,6 +158,7 @@ export async function updateMaintenanceStatus(
         tenantId,
         kind: "updates",
         body: `Your maintenance request "${shorten(requestTitle)}" is now ${status.replace(/_/g, " ")}.`,
+        template: { key: "maintenance", values: [shorten(requestTitle), status.replace(/_/g, " ")] },
       });
     }
 

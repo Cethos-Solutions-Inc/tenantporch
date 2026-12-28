@@ -35,7 +35,7 @@ export function isRentDueOn(
 }
 
 /**
- * Texts tenants whose rent is due within three days. Runs daily: each due date
+ * Messages tenants whose rent is due within three days. Runs daily: each due date
  * is texted once, and a day that was missed is caught up the next day.
  */
 export async function sendRentReminders(now = new Date()) {
@@ -84,6 +84,10 @@ export async function sendRentReminders(now = new Date()) {
         tenantId,
         kind: "rent",
         body: `Rent of $${amount} for ${lease.rp_properties.address_line1} is due ${date}. If it's already paid or set to pay automatically, there's nothing to do.`,
+        template: {
+          key: "rent",
+          values: [`$${amount}`, lease.rp_properties.address_line1, date],
+        },
         dedupeKey: `rent:${lease.id}:${due}:${tenantId}`,
       });
       if (result.ok) sent += 1;

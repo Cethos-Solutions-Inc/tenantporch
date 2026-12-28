@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { NextRequest, NextResponse } from "next/server";
 import { createNotification } from "@/lib/notifications";
+import { createTenantAccount } from "@/lib/tenant-accounts";
 
 export async function POST(req: NextRequest) {
   try {
@@ -61,50 +62,24 @@ export async function POST(req: NextRequest) {
     if (existingRpUser) {
       tenantUserId = existingRpUser.id;
     } else {
-      // Create auth user with the tenant's chosen password
-      const { data: authData, error: createAuthError } =
-        await adminSupabase.auth.admin.createUser({
-          email: invite.email,
-          password,
-          email_confirm: true,
-          user_metadata: {
-            first_name: invite.first_name,
-            last_name: invite.last_name,
-            role: "tenant",
-          },
-        });
+      // The tenant chose this password, so they don't have to change it
+      const account = await createTenantAccount(adminSupabase, {
+        email: invite.email,
+        password,
+        firstName: invite.first_name,
+        lastName: invite.last_name,
+        phone: invite.phone || null,
+        mustChangePassword: false,
+      });
 
-      if (createAuthError) {
+      if (account.error !== undefined) {
         return NextResponse.json(
-          { error: `Failed to create account: ${createAuthError.message}` },
+          { error: `Failed to create account: ${account.error}` },
           { status: 500 }
         );
       }
 
-      // Create rp_users record (no must_change_password since they set their own)
-      const { data: newRpUser, error: createUserError } = await adminSupabase
-        .from("rp_users")
-        .insert({
-          auth_id: authData.user.id,
-          first_name: invite.first_name,
-          last_name: invite.last_name,
-          email: invite.email,
-          phone: invite.phone || null,
-          role: "tenant",
-          must_change_password: false,
-        })
-        .select("id")
-        .single();
-
-      if (createUserError) {
-        await adminSupabase.auth.admin.deleteUser(authData.user.id);
-        return NextResponse.json(
-          { error: "Failed to create user profile" },
-          { status: 500 }
-        );
-      }
-
-      tenantUserId = newRpUser.id;
+      tenantUserId = account.id;
     }
 
     // Link tenant to lease

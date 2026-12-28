@@ -41,6 +41,8 @@ export default function InviteTenantPage() {
   const [wantsAdditionalRent, setWantsAdditionalRent] = useState(false);
   const [additionalRentAmount, setAdditionalRentAmount] = useState("");
 
+  const [sendLogin, setSendLogin] = useState(true);
+
   // Data state
   const [properties, setProperties] = useState<Property[]>([]);
   const [leases, setLeases] = useState<Lease[]>([]);
@@ -139,6 +141,7 @@ export default function InviteTenantPage() {
       if (mode === "create") {
         const { inviteTenant } = await import("@/app/admin/actions/invite-actions");
         const result = await inviteTenant({
+          sendLogin,
           email: email.trim(),
           firstName: firstName.trim(),
           lastName: lastName.trim(),
@@ -203,6 +206,7 @@ export default function InviteTenantPage() {
     setSelectedLeaseId("");
     setRole("tenant");
     setMode("create");
+    setSendLogin(true);
     setSuccess(false);
     setError(null);
   }
@@ -265,7 +269,9 @@ export default function InviteTenantPage() {
           </h2>
           <p className="text-on-surface-variant mb-2">
             {mode === "create"
-              ? <>Login credentials have been emailed to <strong>{email}</strong>.</>
+              ? sendLogin
+                ? <>Login credentials have been emailed to <strong>{email}</strong>.</>
+                : <>Nothing was emailed to <strong>{email}</strong>. You can send the login from their tenant page.</>
               : <>An invite link has been sent to <strong>{email}</strong>.</>}
           </p>
           <p className="text-xs text-on-surface-variant mb-8">
@@ -551,6 +557,23 @@ export default function InviteTenantPage() {
 
           {/* Divider */}
           <div className="h-px bg-outline-variant/15" />
+
+          {mode === "create" && (
+            <label className="flex items-start gap-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={sendLogin}
+                onChange={(e) => setSendLogin(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-primary"
+              />
+              <span>
+                <span className="block text-sm font-bold text-primary">Email the login details now</span>
+                <span className="block text-xs text-on-surface-variant mt-0.5">
+                  Leave this off to add the tenant without emailing them. You can send the login later from their tenant page.
+                </span>
+              </span>
+            </label>
+          )}
 
           {/* Role selection */}
           <div>

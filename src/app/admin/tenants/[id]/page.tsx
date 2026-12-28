@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { idDocumentLink } from "@/lib/id-documents";
 import Link from "next/link";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { DateDisplay } from "@/components/shared/date-display";
@@ -350,7 +351,7 @@ export default async function TenantDetailPage({
           id_place_of_issue: tenant.id_place_of_issue,
           id_expiry_date: tenant.id_expiry_date,
           id_name_on_document: tenant.id_name_on_document,
-          id_document_url: tenant.id_document_url,
+          id_document_url: await idDocumentLink(tenantId, tenant.id_document_url),
           id_document_status: tenant.id_document_status,
           id_uploaded_at: tenant.id_uploaded_at,
           id_reviewed_at: tenant.id_reviewed_at,

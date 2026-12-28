@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { saveIdDocument } from "@/lib/id-documents";
 import { revalidatePath } from "next/cache";
 import { createNotification } from "@/lib/notifications";
 
@@ -186,32 +187,9 @@ export async function uploadMyId(formData: FormData) {
       return { success: false, error: "File must be under 10MB" };
     }
 
-    const ext = file.name.split(".").pop() ?? "jpg";
-    const filePath = `id-documents/${rpUser.id}/${Date.now()}.${ext}`;
-
-    const { error: uploadError } = await supabase.storage
-      .from("documents")
-      .upload(filePath, file, { upsert: true });
-
-    if (uploadError) {
-      return { success: false, error: uploadError.message };
-    }
-
-    const { data: urlData } = supabase.storage
-      .from("documents")
-      .getPublicUrl(filePath);
-
-    const { error: updateError } = await supabase
-      .from("rp_users")
-      .update({
-        id_document_url: urlData.publicUrl,
-        id_document_status: "pending",
-        id_uploaded_at: new Date().toISOString(),
-      })
-      .eq("id", rpUser.id);
-
-    if (updateError) {
-      return { success: false, error: updateError.message };
+    const saved = await saveIdDocument(rpUser.id, file);
+    if ("error" in saved) {
+      return { success: false, error: saved.error };
     }
 
     // Notify landlord(s) about new ID upload
@@ -239,7 +217,7 @@ export async function uploadMyId(formData: FormData) {
     }
 
     revalidatePath("/tenant/profile");
-    return { success: true, url: urlData.publicUrl };
+    return { success: true, url: saved.url };
   } catch (error) {
     return {
       success: false,

@@ -10,7 +10,6 @@ import {
 
 const DELIVERY_METHOD: Record<string, { label: string; icon: string }> = {
   portal: { label: "Portal", icon: "language" },
-  in_app: { label: "Portal", icon: "language" },
   email: { label: "Email", icon: "email" },
   mail: { label: "Mail", icon: "local_post_office" },
   personal: { label: "In Person", icon: "person" },
@@ -157,8 +156,8 @@ export function AdminMessageList({
               ? latestMsg.body.substring(0, 100) + "..."
               : latestMsg.body ?? "";
           const delivery =
-            DELIVERY_METHOD[root.delivery_method ?? "in_app"] ??
-            DELIVERY_METHOD.in_app;
+            DELIVERY_METHOD[root.delivery_method ?? "portal"] ??
+            DELIVERY_METHOD.portal;
           const propertyAddress = root.property_id
             ? propertiesById[root.property_id]
             : null;

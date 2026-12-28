@@ -1,6 +1,8 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { isLandlordsTenant } from "@/lib/landlord-tenants";
 import { revalidatePath } from "next/cache";
 import { createNotification } from "@/lib/notifications";
 import { appUrl, textTenant } from "@/lib/texting/service";
@@ -33,25 +35,31 @@ export async function sendMessage(formData: FormData) {
     const body = formData.get("body") as string;
     const isFormalNotice = formData.get("is_formal_notice") === "true";
     const noticeType = formData.get("notice_type") as string;
-    const deliveryMethod = (formData.get("delivery_method") as string) || "in_app";
+    const deliveryMethod = (formData.get("delivery_method") as string) || "portal";
 
     if (!recipientId || !body.trim()) {
       return { success: false, error: "Recipient and message body are required" };
     }
 
-    // Verify recipient is a tenant on one of landlord's properties
-    const { data: properties } = await supabase
-      .from("rp_properties")
-      .select("id")
-      .eq("landlord_id", rpUser.id);
-
-    const propertyIds = (properties ?? []).map((p) => p.id);
-
-    if (propertyIds.length === 0) {
-      return { success: false, error: "No properties found" };
+    // Row-level security has no INSERT policy on rp_messages, so the insert
+    // below uses the service role. Check the recipient and property first.
+    if (!(await isLandlordsTenant(supabase, rpUser.id, recipientId))) {
+      return { success: false, error: "That person isn't a tenant on your leases" };
     }
 
-    const { error: insertError } = await supabase
+    if (propertyId) {
+      const { data: property } = await supabase
+        .from("rp_properties")
+        .select("id")
+        .eq("id", propertyId)
+        .eq("landlord_id", rpUser.id)
+        .maybeSingle();
+      if (!property) {
+        return { success: false, error: "Property not found" };
+      }
+    }
+
+    const { error: insertError } = await createAdminClient()
       .from("rp_messages")
       .insert({
         property_id: propertyId || null,
@@ -117,7 +125,7 @@ export async function markMessageRead(messageId: string) {
       return { success: false, error: "User profile not found" };
     }
 
-    const { error: updateError } = await supabase
+    const { error: updateError } = await createAdminClient()
       .from("rp_messages")
       .update({ is_read: true })
       .eq("id", messageId)
@@ -169,7 +177,7 @@ export async function replyToMessageAdmin(formData: FormData) {
     // Verify the parent message exists and admin is involved
     const { data: parentMessage, error: parentError } = await supabase
       .from("rp_messages")
-      .select("id, sender_id, recipient_id, property_id, subject")
+      .select("id, sender_id, recipient_id, property_id, subject, parent_message_id")
       .eq("id", parentMessageId)
       .single();
 
@@ -196,7 +204,7 @@ export async function replyToMessageAdmin(formData: FormData) {
       ? originalSubject
       : `RE: ${originalSubject}`;
 
-    const { error: insertError } = await supabase.from("rp_messages").insert({
+    const { error: insertError } = await createAdminClient().from("rp_messages").insert({
       sender_id: rpUser.id,
       recipient_id: newRecipientId,
       property_id: parentMessage.property_id,
@@ -204,8 +212,8 @@ export async function replyToMessageAdmin(formData: FormData) {
       body: body.trim(),
       is_read: false,
       is_formal_notice: false,
-      parent_message_id: parentMessageId,
-      delivery_method: "in_app",
+      parent_message_id: parentMessage.parent_message_id ?? parentMessage.id,
+      delivery_method: "portal",
     });
 
     if (insertError) {

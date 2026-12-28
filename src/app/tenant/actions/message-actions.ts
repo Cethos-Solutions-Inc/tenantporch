@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { revalidatePath } from "next/cache";
 import { createNotification } from "@/lib/notifications";
 
@@ -18,7 +19,7 @@ export async function replyToMessage(formData: FormData) {
 
     const { data: rpUser } = await supabase
       .from("rp_users")
-      .select("id, full_name")
+      .select("id, first_name, last_name")
       .eq("auth_id", user.id)
       .single();
 
@@ -36,7 +37,7 @@ export async function replyToMessage(formData: FormData) {
     // Verify the parent message exists and was sent TO this tenant
     const { data: parentMessage, error: parentError } = await supabase
       .from("rp_messages")
-      .select("id, sender_id, recipient_id, property_id, subject")
+      .select("id, sender_id, recipient_id, property_id, subject, parent_message_id")
       .eq("id", parentMessageId)
       .single();
 
@@ -64,7 +65,7 @@ export async function replyToMessage(formData: FormData) {
       ? originalSubject
       : `RE: ${originalSubject}`;
 
-    const { error: insertError } = await supabase.from("rp_messages").insert({
+    const { error: insertError } = await createAdminClient().from("rp_messages").insert({
       sender_id: rpUser.id,
       recipient_id: newRecipientId,
       property_id: parentMessage.property_id,
@@ -72,8 +73,8 @@ export async function replyToMessage(formData: FormData) {
       body: body.trim(),
       is_read: false,
       is_formal_notice: false,
-      parent_message_id: parentMessageId,
-      delivery_method: "in_app",
+      parent_message_id: parentMessage.parent_message_id ?? parentMessage.id,
+      delivery_method: "portal",
     });
 
     if (insertError) {
@@ -81,7 +82,7 @@ export async function replyToMessage(formData: FormData) {
     }
 
     // Notify the recipient of the reply
-    const tenantName = (rpUser as any).full_name || "A tenant";
+    const tenantName = [rpUser.first_name, rpUser.last_name].filter(Boolean).join(" ") || "A tenant";
     const preview = body.trim().slice(0, 50);
     await createNotification({
       userId: newRecipientId,
@@ -116,7 +117,7 @@ export async function sendTenantMessage(formData: FormData) {
 
     const { data: rpUser } = await supabase
       .from("rp_users")
-      .select("id, role, full_name")
+      .select("id, role, first_name, last_name")
       .eq("auth_id", user.id)
       .single();
 
@@ -158,7 +159,7 @@ export async function sendTenantMessage(formData: FormData) {
       return { success: false, error: "Could not determine your landlord" };
     }
 
-    const { error: insertError } = await supabase.from("rp_messages").insert({
+    const { error: insertError } = await createAdminClient().from("rp_messages").insert({
       sender_id: rpUser.id,
       recipient_id: landlordId,
       property_id: propertyId,
@@ -166,7 +167,7 @@ export async function sendTenantMessage(formData: FormData) {
       body: body.trim(),
       is_read: false,
       is_formal_notice: false,
-      delivery_method: "in_app",
+      delivery_method: "portal",
     });
 
     if (insertError) {
@@ -174,7 +175,7 @@ export async function sendTenantMessage(formData: FormData) {
     }
 
     // Notify the landlord
-    const tenantName = (rpUser as any).full_name || "A tenant";
+    const tenantName = [rpUser.first_name, rpUser.last_name].filter(Boolean).join(" ") || "A tenant";
     const preview = subject?.trim() || body.trim().slice(0, 50);
     await createNotification({
       userId: landlordId,
@@ -218,7 +219,7 @@ export async function markTenantMessageRead(messageId: string) {
     }
 
     // Only mark as read if this user is the recipient
-    const { error: updateError } = await supabase
+    const { error: updateError } = await createAdminClient()
       .from("rp_messages")
       .update({ is_read: true })
       .eq("id", messageId)

@@ -18,9 +18,12 @@ const manrope = Manrope({
 
 export const viewport: Viewport = {
   viewportFit: "cover",
+  themeColor: "#f8f9fd",
 };
 
 export const metadata: Metadata = {
+  applicationName: "TenantPorch",
+  appleWebApp: { capable: true, title: "TenantPorch", statusBarStyle: "default" },
   title: "TenantPorch — Canadian Rental Property Management",
   description:
     "Your front porch to smarter renting. Manage leases, rent, maintenance, and documents for Canadian rental properties.",

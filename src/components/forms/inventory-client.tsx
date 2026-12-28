@@ -27,6 +27,8 @@ const ROOM_OPTIONS = [
   "Living Room",
   "Bedroom 1",
   "Bedroom 2",
+  "Bedroom 3",
+  "Bedroom 4",
   "Kitchen",
   "Dining Area",
   "Bathroom",
@@ -35,6 +37,7 @@ const ROOM_OPTIONS = [
 ];
 
 const CONDITION_OPTIONS = [
+  { value: "", label: "Not recorded yet" },
   { value: "new", label: "New" },
   { value: "excellent", label: "Excellent" },
   { value: "good", label: "Good" },
@@ -49,7 +52,7 @@ const blankDraft: Partial<Item> = {
   year_of_purchase: null,
   estimated_value: null,
   currency_code: "CAD",
-  condition_at_movein: "good",
+  condition_at_movein: "",
   notes: "",
   photo_url: "",
 };
@@ -341,7 +344,7 @@ export function InventoryClient({ propertyId, initialItems }: Props) {
                 Condition at Move-In
               </label>
               <select
-                value={draft.condition_at_movein ?? "good"}
+                value={draft.condition_at_movein ?? ""}
                 onChange={(e) =>
                   setDraft({ ...draft, condition_at_movein: e.target.value })
                 }
@@ -473,7 +476,7 @@ export function InventoryClient({ propertyId, initialItems }: Props) {
                             : "—"}
                         </td>
                         <td className="py-3 px-4 text-sm text-on-surface-variant capitalize">
-                          {item.condition_at_movein ?? "—"}
+                          {item.condition_at_movein || "—"}
                         </td>
                         <td className="py-3 px-4 text-right">
                           <div className="inline-flex items-center gap-1">

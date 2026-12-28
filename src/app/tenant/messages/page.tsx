@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { DateDisplay } from "@/components/shared/date-display";
 import Link from "next/link";
 import { TenantMessageList } from "./message-list";
+import { MarkNotificationsRead } from "@/components/shared/mark-notifications-read";
 
 export default async function MessagesPage() {
   const supabase = await createClient();
@@ -117,12 +118,14 @@ export default async function MessagesPage() {
     .limit(20);
 
   const unreadCount = threads.filter((t) => t.hasUnread).length;
-  const unreadNotifCount = (notifications ?? []).filter(
-    (n) => !n.is_read
-  ).length;
+  const unreadNotifIds = (notifications ?? [])
+    .filter((n) => !n.is_read)
+    .map((n) => n.id as string);
+  const unreadNotifCount = unreadNotifIds.length;
 
   return (
     <section className="space-y-8">
+      <MarkNotificationsRead ids={unreadNotifIds} />
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl md:text-3xl font-headline font-extrabold text-primary tracking-tight">

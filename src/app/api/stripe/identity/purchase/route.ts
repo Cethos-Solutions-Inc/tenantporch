@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getStripe } from "@/lib/stripe";
+import { createNotification } from "@/lib/notifications";
 
 export async function POST(request: Request) {
   try {
@@ -174,21 +175,21 @@ export async function POST(request: Request) {
         .eq("id", tenant.id);
 
       // Notify tenant
-      await supabase.from("rp_notifications").insert({
-        user_id: tenant.id,
+      await createNotification({
+        userId: tenant.id,
         title: "ID Verification Requested",
         body: "Your landlord has requested identity verification. Please complete it from your profile page.",
         type: "general",
-        link: "/tenant/profile",
+        actionUrl: "/tenant/profile",
       });
 
       // Notify landlord
-      await supabase.from("rp_notifications").insert({
-        user_id: rpUser.id,
+      await createNotification({
+        userId: rpUser.id,
         title: "Verification Sent",
         body: `ID verification has been sent to ${tenant.first_name} ${tenant.last_name}. They will be notified.`,
         type: "general",
-        link: `/admin/tenants/${tenant.id}`,
+        actionUrl: `/admin/tenants/${tenant.id}`,
       });
 
       return NextResponse.json({

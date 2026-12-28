@@ -279,12 +279,11 @@ export async function sendForSignatures(
 
       // Create in-app notifications for tenants
       for (const t of tenants) {
-        await createNotification(supabase, {
+        await createNotification({
           userId: t.id,
           title: "Lease Ready for Signing",
           body: `Your lease for ${propertyAddress} is ready for electronic signature. Check your email for the signing link.`,
-          type: "lease",
-          urgency: "high",
+          type: "document_uploaded",
         });
       }
     }
@@ -696,12 +695,11 @@ export async function submitSignature(
           }
 
           // In-app notification too, so it surfaces in the bell.
-          await createNotification(adminClient, {
+          await createNotification({
             userId: landlordUser.id,
             title: "Lease Signature Received",
             body: `${participant.signer_name} signed the lease for ${propertyAddress} (${signedTenants}/${totalTenants} tenants signed).`,
-            type: "lease",
-            urgency: "medium",
+            type: "document_uploaded",
           });
         }
       } catch {
@@ -934,12 +932,11 @@ export async function submitSignature(
               .single();
 
             if (rpUser) {
-              await createNotification(supabase, {
+              await createNotification({
                 userId: rpUser.id,
                 title: "Lease Fully Signed",
                 body: `All parties have signed the lease for ${propertyAddress}. A signed copy is available in your documents.`,
-                type: "lease",
-                urgency: "high",
+                type: "document_uploaded",
               });
             }
           }
@@ -1039,12 +1036,11 @@ export async function submitSignature(
               .single();
 
             if (landlordRpUser) {
-              await createNotification(supabase, {
+              await createNotification({
                 userId: landlordRpUser.id,
                 title: "All Tenants Have Signed",
                 body: `All tenants have signed the lease for ${propertyAddress}. It's your turn to sign.`,
-                type: "lease",
-                urgency: "high",
+                type: "document_uploaded",
               });
             }
           }

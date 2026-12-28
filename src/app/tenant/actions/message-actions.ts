@@ -83,12 +83,11 @@ export async function replyToMessage(formData: FormData) {
     // Notify the recipient of the reply
     const tenantName = (rpUser as any).full_name || "A tenant";
     const preview = body.trim().slice(0, 50);
-    await createNotification(supabase, {
+    await createNotification({
       userId: newRecipientId,
       title: `New Message from ${tenantName}`,
       body: preview,
-      type: "message",
-      urgency: "normal",
+      type: "general",
     });
 
     revalidatePath("/tenant/messages");
@@ -177,12 +176,11 @@ export async function sendTenantMessage(formData: FormData) {
     // Notify the landlord
     const tenantName = (rpUser as any).full_name || "A tenant";
     const preview = subject?.trim() || body.trim().slice(0, 50);
-    await createNotification(supabase, {
+    await createNotification({
       userId: landlordId,
       title: `New Message from ${tenantName}`,
       body: preview,
-      type: "message",
-      urgency: "normal",
+      type: "general",
     });
 
     revalidatePath("/tenant/messages");

@@ -99,12 +99,11 @@ export async function submitTenantPayment(formData: FormData) {
         .single();
 
       if (property?.landlord_id) {
-        await createNotification(supabase, {
+        await createNotification({
           userId: property.landlord_id,
           title: "Payment Submitted",
           body: `A tenant has submitted a $${amount.toFixed(2)} ${paymentMethod} payment pending your confirmation.`,
-          type: "payment",
-          urgency: "normal",
+          type: "payment_received",
         });
       }
     }

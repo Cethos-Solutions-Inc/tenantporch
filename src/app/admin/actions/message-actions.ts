@@ -71,12 +71,11 @@ export async function sendMessage(formData: FormData) {
 
     // Notify the recipient
     const preview = subject?.trim() || body.trim().slice(0, 50);
-    await createNotification(supabase, {
+    await createNotification({
       userId: recipientId,
       title: "New Message from your landlord",
       body: preview,
-      type: "message",
-      urgency: isFormalNotice ? "high" : "normal",
+      type: isFormalNotice ? "notice" : "general",
     });
     await textTenant({
       landlordId: rpUser.id,
@@ -215,12 +214,11 @@ export async function replyToMessageAdmin(formData: FormData) {
 
     // Notify the recipient of the reply
     const preview = replySubject || body.trim().slice(0, 50);
-    await createNotification(supabase, {
+    await createNotification({
       userId: newRecipientId,
       title: "New Reply from your landlord",
       body: preview,
-      type: "message",
-      urgency: "normal",
+      type: "general",
     });
     await textTenant({
       landlordId: rpUser.id,

@@ -2,6 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
+import { createNotification } from "@/lib/notifications";
 
 export async function updateTenantProfile(formData: FormData) {
   try {
@@ -228,11 +229,11 @@ export async function uploadMyId(formData: FormData) {
       }
 
       for (const landlordId of Array.from(landlordIds)) {
-        await supabase.from("rp_notifications").insert({
-          user_id: landlordId,
-          type: "id_uploaded",
+        await createNotification({
+          userId: landlordId,
+          type: "document_uploaded",
           title: "Tenant ID Uploaded",
-          message: "A tenant has uploaded their identification document for review.",
+          body: "A tenant has uploaded their identification document for review.",
         });
       }
     }

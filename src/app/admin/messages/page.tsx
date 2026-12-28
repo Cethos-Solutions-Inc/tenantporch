@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { DateDisplay } from "@/components/shared/date-display";
 import Link from "next/link";
 import { AdminMessageList } from "./message-list";
+import { MarkNotificationsRead } from "@/components/shared/mark-notifications-read";
 
 const NOTIF_ICON: Record<string, { icon: string; color: string }> = {
   rent_due: { icon: "payments", color: "bg-secondary" },
@@ -151,12 +152,14 @@ export default async function AdminMessages() {
     .order("created_at", { ascending: false })
     .limit(20);
 
-  const unreadNotifCount = (notifications ?? []).filter(
-    (n) => !n.is_read
-  ).length;
+  const unreadNotifIds = (notifications ?? [])
+    .filter((n) => !n.is_read)
+    .map((n) => n.id as string);
+  const unreadNotifCount = unreadNotifIds.length;
 
   return (
     <section className="space-y-8">
+      <MarkNotificationsRead ids={unreadNotifIds} />
       {/* ─── Header ─── */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-center gap-3">

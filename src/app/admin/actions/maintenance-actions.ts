@@ -147,19 +147,11 @@ export async function updateMaintenanceStatus(
     const tenantId = (request as any).tenant_id;
     const requestTitle = (request as any).title || "your request";
     if (tenantId) {
-      const urgencyMap: Record<string, string> = {
-        completed: "normal",
-        in_progress: "normal",
-        on_hold: "low",
-        cancelled: "normal",
-        submitted: "low",
-      };
-      await createNotification(supabase, {
+      await createNotification({
         userId: tenantId,
         title: "Maintenance Update",
         body: `Your request '${requestTitle}' has been updated to ${status}.`,
-        type: "maintenance",
-        urgency: urgencyMap[status] ?? "normal",
+        type: "maintenance_update",
       });
       await textTenant({
         landlordId: rpUser.id,

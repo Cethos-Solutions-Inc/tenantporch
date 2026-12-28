@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { NextRequest, NextResponse } from "next/server";
+import { createNotification } from "@/lib/notifications";
 
 export async function POST(req: NextRequest) {
   try {
@@ -147,12 +148,12 @@ export async function POST(req: NextRequest) {
     }
 
     // Notify landlord
-    await supabase.from("rp_notifications").insert({
-      user_id: existing.landlord_id,
+    await createNotification({
+      userId: existing.landlord_id,
       type: "general",
       title: "New Application Received",
       body: `${firstName} ${lastName} submitted a rental application.`,
-      link: `/admin/applications/${applicationId}`,
+      actionUrl: `/admin/applications/${applicationId}`,
     });
 
     return NextResponse.json({ success: true, applicationId, token: confirmationToken });

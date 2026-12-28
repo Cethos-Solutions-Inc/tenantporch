@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { canText, sendText, shorten } from "@/lib/texting/service";
 import { sendSignedCopy, sendSigningLink } from "./emails";
 import { buildSignedPdf } from "./stamp";
-import type { Signer, SigningRequest } from "./types";
+import { answerOf, type ReportAnswer, type Signer, type SigningRequest } from "./types";
 
 const BUCKET = "rp-signed-pdfs";
 
@@ -191,7 +191,11 @@ export async function createRequest(input: {
   title: string;
   origin: string;
   pdf: Uint8Array;
-  signers: (Pick<Signer, "role" | "name" | "email" | "fields"> & { phone?: string })[];
+  signers: (Pick<Signer, "role" | "name" | "email" | "fields"> & {
+    phone?: string;
+    /** Given when this person signed in the app just now, so they need no link. */
+    signature?: { name: string; image: string; client: Client };
+  })[];
 }) {
   const db = createAdminClient();
   const id = randomUUID();
@@ -216,9 +220,20 @@ export async function createRequest(input: {
     .single();
   if (error) throw new Error(error.message);
 
-  const { error: signerError } = await db
-    .from("rp_pdf_signing_signers")
-    .insert(input.signers.map((s, i) => ({ ...s, request_id: id, signing_order: i + 1 })));
+  const { error: signerError } = await db.from("rp_pdf_signing_signers").insert(
+    input.signers.map(({ signature, ...signer }, i) => ({
+      ...signer,
+      request_id: id,
+      signing_order: i + 1,
+      // Every row needs the same columns: a bulk insert fills gaps with null.
+      status: signature ? "signed" : "waiting",
+      signed_at: signature ? new Date().toISOString() : null,
+      signed_name: signature?.name ?? null,
+      signature_image: signature?.image ?? null,
+      ip_address: signature?.client.ip ?? null,
+      user_agent: signature?.client.userAgent ?? null,
+    }))
+  );
   if (signerError) {
     await db.from("rp_pdf_signing_requests").delete().eq("id", id);
     throw new Error(signerError.message);
@@ -226,7 +241,13 @@ export async function createRequest(input: {
 
   await logEvent(db, id, "created");
   const full = await withSigners(db, request as SigningRequest);
-  return { id, emailError: await invite(db, full, full.signers[0]) };
+  for (const [i, { signature }] of Array.from(input.signers.entries())) {
+    if (!signature) continue;
+    const { client, name } = signature;
+    await logEvent(db, id, "signed", { signerId: full.signers[i].id, client, detail: name });
+  }
+  const first = full.signers.find((signer) => signer.status !== "signed")!;
+  return { id, emailError: await invite(db, full, first) };
 }
 
 export type SigningLink =
@@ -271,7 +292,7 @@ export async function recordView(signer: Signer, client: Client) {
 
 export async function sign(
   token: string,
-  signature: { name: string; image: string; initials: string | null },
+  signature: { name: string; image: string; initials: string | null; answer: ReportAnswer | null },
   client: Client
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const link = await openLink(token);
@@ -281,6 +302,11 @@ export async function sign(
   const { request, signer } = link;
   if (signer.fields.some((field) => field.type === "initials") && !signature.initials) {
     return { ok: false, error: "Please add your initials." };
+  }
+  const asked = signer.fields.some((field) => field.type === "agree");
+  const { answer } = signature;
+  if (asked && (!answer || (!answer.agreed && !answer.reasons))) {
+    return { ok: false, error: "Please say whether you agree with the report, and why if you don't." };
   }
   const db = createAdminClient();
 
@@ -298,6 +324,10 @@ export async function sign(
       signed_name: signature.name,
       signature_image: signature.image,
       initials_image: signature.initials,
+      // Left out otherwise, so ordinary signing doesn't depend on these columns.
+      ...(asked && answer
+        ? { report_agreed: answer.agreed, report_reasons: answer.agreed ? null : answer.reasons }
+        : {}),
       ip_address: client.ip,
       user_agent: client.userAgent,
     })
@@ -376,12 +406,20 @@ export async function advance(requestId: string, landlordId: string): Promise<st
 
   const landlord = await landlordContact(db, request.landlord_id);
   const problems: string[] = [];
+  const notes = request.signers.flatMap((signer) => {
+    const answer = answerOf(signer);
+    if (!answer) return [];
+    return answer.agreed
+      ? `${signer.name} agreed with the report.`
+      : `${signer.name} disagreed with the report, for these reasons: ${answer.reasons}`;
+  });
   for (const signer of request.signers) {
     const emailError = await sendSignedCopy({
       to: signer.email,
       name: signer.name,
       title: request.title,
       landlordEmail: landlord.email,
+      notes,
       filename: pdfFilename(request.title, true),
       pdf: Buffer.from(pdf),
     });

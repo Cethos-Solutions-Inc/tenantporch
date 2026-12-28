@@ -1,5 +1,15 @@
 export type SignerRole = "tenant" | "landlord";
-export type FieldType = "signature" | "initials" | "date";
+/** Fields a landlord can place on an uploaded PDF. */
+export type PlaceableType = "signature" | "initials" | "date";
+/** The rest hold a tenant's own answer on an inspection report. */
+export type FieldType = PlaceableType | "agree" | "disagree" | "reasons";
+
+/** Whether a tenant agrees with an inspection report, and if not, why. */
+export interface ReportAnswer {
+  agreed: boolean;
+  reasons: string | null;
+}
+export const MAX_REASONS = 1500;
 
 /** Page from 0; x, y, w, h are fractions of the page from its top left. */
 export interface PlacedField {
@@ -48,6 +58,8 @@ export interface Signer {
   /** Optional mobile number that also gets the link by text. */
   phone: string | null;
   text_error: string | null;
+  report_agreed: boolean | null;
+  report_reasons: string | null;
 }
 
 export interface SigningEvent {
@@ -64,6 +76,7 @@ export interface EarlierMarks {
   signature: string;
   initials: string | null;
   date: string;
+  answer: ReportAnswer | null;
 }
 
 /**
@@ -77,8 +90,20 @@ export const ALBERTA_TIME = "Etc/GMT+6";
 export const formatDate = (iso: string) =>
   new Date(iso).toLocaleDateString("en-CA", { dateStyle: "long", timeZone: ALBERTA_TIME });
 
+export const answerOf = (signer: Signer): ReportAnswer | null =>
+  signer.report_agreed === null || signer.report_agreed === undefined
+    ? null
+    : { agreed: signer.report_agreed, reasons: signer.report_reasons };
+
 /** Vercel rejects request bodies over 4.5 MB. */
 export const MAX_PDF_BYTES = 4 * 1024 * 1024;
+
+export const LANDLORD_REPORT_CONSENT =
+  "This report shows what was found at the inspection. I agree to sign it electronically, and I understand that my electronic signature has the same effect as a handwritten one.";
+
+/** Used on inspection reports, where the tenant may disagree with what is written. */
+export const REPORT_CONSENT =
+  "I have read this report, and my answer above is my own statement about it. I agree to sign it electronically, and I understand that my electronic signature has the same effect as a handwritten one.";
 
 export const CONSENT_TEXT =
   "I have read this document and agree to its terms. I agree to sign it electronically, and I understand that my electronic signature has the same effect as a handwritten one.";

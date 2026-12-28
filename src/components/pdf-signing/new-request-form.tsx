@@ -4,23 +4,23 @@ import { useState, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
   MAX_PDF_BYTES,
-  type FieldType,
+  type PlaceableType,
   type PlacedField,
   type SignerRole,
 } from "@/lib/pdf-signing/types";
 import { PdfPages } from "./pdf-pages";
 
-type Placed = PlacedField & { id: number; role: SignerRole };
+type Placed = PlacedField & { type: PlaceableType; id: number; role: SignerRole };
 
 // Fractions of a letter page. A click sets the left end of the line to sign on.
-const SIZE: Record<FieldType, { w: number; h: number }> = {
+const SIZE: Record<PlaceableType, { w: number; h: number }> = {
   signature: { w: 0.36, h: 0.05 },
   initials: { w: 0.09, h: 0.03 },
   date: { w: 0.24, h: 0.025 },
 };
 const COLOUR: Record<SignerRole, string> = { tenant: "#b4500f", landlord: "#273f4f" };
 const ROLES: SignerRole[] = ["tenant", "landlord"];
-const TYPES: FieldType[] = ["signature", "initials", "date"];
+const TYPES: PlaceableType[] = ["signature", "initials", "date"];
 
 const inputClass = "mt-1 w-full rounded-xl bg-surface-container-low px-4 py-3 text-sm font-normal";
 
@@ -38,7 +38,7 @@ export function NewRequestForm({
   const [title, setTitle] = useState("");
   const [people, setPeople] = useState({ tenant: { name: "", email: "" }, landlord });
   const [phone, setPhone] = useState("");
-  const [tool, setTool] = useState<{ role: SignerRole; type: FieldType }>({
+  const [tool, setTool] = useState<{ role: SignerRole; type: PlaceableType }>({
     role: "tenant",
     type: "signature",
   });

@@ -3,7 +3,7 @@ import { SignForm } from "@/components/pdf-signing/sign-form";
 import { Logo } from "@/components/shared/logo";
 import { SignedStatus } from "@/components/pdf-signing/signed-status";
 import { clientOf, openLink, recordView } from "@/lib/pdf-signing/service";
-import { formatDate, type EarlierMarks, type Signer } from "@/lib/pdf-signing/types";
+import { answerOf, formatDate, type EarlierMarks, type Signer } from "@/lib/pdf-signing/types";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
@@ -23,6 +23,7 @@ const marksOf = (signer: Signer): EarlierMarks => ({
   signature: signer.signature_image!,
   initials: signer.initials_image,
   date: formatDate(signer.signed_at!),
+  answer: answerOf(signer),
 });
 
 export default async function SignPdfPage({ params }: { params: { token: string } }) {

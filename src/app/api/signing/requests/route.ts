@@ -65,7 +65,7 @@ export async function POST(request: NextRequest) {
     const result = await createRequest({
       landlordId: landlord.id,
       title: input.data.title,
-      origin: request.nextUrl.origin,
+      origin: process.env.NEXT_PUBLIC_APP_URL || request.nextUrl.origin,
       pdf,
       signers: input.data.signers,
     });

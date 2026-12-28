@@ -47,6 +47,22 @@ export interface Signer {
   email_error: string | null;
 }
 
+export interface SigningEvent {
+  action: string;
+  signer_id: string | null;
+  ip_address: string | null;
+  detail: string | null;
+  created_at: string;
+}
+
+/** What someone who signed earlier put on the document. */
+export interface EarlierMarks {
+  fields: PlacedField[];
+  signature: string;
+  initials: string | null;
+  date: string;
+}
+
 /**
  * Alberta has stayed on UTC-6 all year since 2026. The fixed offset is used
  * instead of "America/Edmonton" because a server or browser with older time
@@ -54,6 +70,9 @@ export interface Signer {
  * this naming scheme: Etc/GMT+6 is UTC-6.
  */
 export const ALBERTA_TIME = "Etc/GMT+6";
+
+export const formatDate = (iso: string) =>
+  new Date(iso).toLocaleDateString("en-CA", { dateStyle: "long", timeZone: ALBERTA_TIME });
 
 /** Vercel rejects request bodies over 4.5 MB. */
 export const MAX_PDF_BYTES = 4 * 1024 * 1024;

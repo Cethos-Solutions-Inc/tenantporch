@@ -197,8 +197,8 @@ export async function createRequest(input: {
 }
 
 export type SigningLink =
-  | { state: "invalid" | "expired" | "cancelled" | "signed" }
-  | { state: "open"; request: RequestWithSigners; signer: Signer };
+  | { state: "invalid" | "expired" | "cancelled" }
+  | { state: "open" | "signed"; request: RequestWithSigners; signer: Signer };
 
 export async function openLink(token: string): Promise<SigningLink> {
   const db = createAdminClient();
@@ -208,7 +208,6 @@ export async function openLink(token: string): Promise<SigningLink> {
     .eq("token_hash", sha256(token))
     .maybeSingle();
   if (!signer) return { state: "invalid" };
-  if (signer.status === "signed") return { state: "signed" };
   const { data: request } = await db
     .from("rp_pdf_signing_requests")
     .select("*")
@@ -216,9 +215,10 @@ export async function openLink(token: string): Promise<SigningLink> {
     .single();
   if (!request) return { state: "invalid" };
   if (request.status === "cancelled") return { state: "cancelled" };
-  if (new Date(request.expires_at) < new Date()) return { state: "expired" };
+  const signed = signer.status === "signed";
+  if (!signed && new Date(request.expires_at) < new Date()) return { state: "expired" };
   return {
-    state: "open",
+    state: signed ? "signed" : "open",
     request: await withSigners(db, request as SigningRequest),
     signer: signer as Signer,
   };
@@ -240,7 +240,7 @@ export async function sign(
   token: string,
   signature: { name: string; image: string; initials: string | null },
   client: Client
-): Promise<{ ok: true; allSigned: boolean } | { ok: false; error: string }> {
+): Promise<{ ok: true } | { ok: false; error: string }> {
   const link = await openLink(token);
   if (link.state !== "open") {
     return { ok: false, error: "This link can no longer be used to sign. Reload the page for details." };
@@ -277,7 +277,6 @@ export async function sign(
   await logEvent(db, request.id, "signed", { signerId: signer.id, client, detail: signature.name });
 
   // The signature is saved. A failure from here on is the landlord's to retry.
-  const allSigned = signer.signing_order === request.signers.length;
   try {
     await advance(request.id, request.landlord_id);
   } catch (error) {
@@ -286,7 +285,7 @@ export async function sign(
       detail: error instanceof Error ? error.message : String(error),
     });
   }
-  return { ok: true, allSigned };
+  return { ok: true };
 }
 
 /**
@@ -311,7 +310,18 @@ export async function advance(requestId: string, landlordId: string): Promise<st
   if (request.status === "completed") {
     pdf = await downloadPdf(request.signed_path!);
   } else {
-    pdf = await buildSignedPdf(await downloadPdf(request.original_path), request, request.signers);
+    const { data: events, error: eventsError } = await db
+      .from("rp_pdf_signing_events")
+      .select("action, signer_id, ip_address, detail, created_at")
+      .eq("request_id", request.id)
+      .order("id");
+    if (eventsError) throw new Error(eventsError.message);
+    pdf = await buildSignedPdf(
+      await downloadPdf(request.original_path),
+      request,
+      request.signers,
+      events
+    );
     const path = `${request.id}/signed.pdf`;
     const upload = await db.storage
       .from(BUCKET)

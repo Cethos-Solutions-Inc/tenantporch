@@ -92,7 +92,7 @@ export function sendSignedCopy(input: {
     subject: `Signed: ${input.title}`,
     html: layout("Everyone has signed", [
       `Hi ${input.name},`,
-      `The signed copy of "${input.title}" is attached. Its last page records who signed and when. Please keep it for your records.`,
+      `The signed copy of "${input.title}" is attached. The audit log at the end shows who signed, and when the document was sent, opened and signed. Please keep it for your records.`,
     ]),
     attachments: [{ filename: input.filename, content: input.pdf }],
   });

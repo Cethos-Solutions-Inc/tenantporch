@@ -1,7 +1,10 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
 import {
+  answerOf,
   ALBERTA_TIME,
   CONSENT_TEXT,
+  LANDLORD_REPORT_CONSENT,
+  REPORT_CONSENT,
   formatDate,
   type Signer,
   type SigningEvent,
@@ -22,7 +25,7 @@ function formatDateTime(iso: string | null) {
 }
 
 /** The built-in PDF fonts only cover Western European characters. */
-function encodable(text: string, font: PDFFont) {
+export function encodable(text: string, font: PDFFont) {
   return Array.from(text.normalize("NFC").replace(/\s/g, " "))
     .map((char) => {
       try {
@@ -35,7 +38,7 @@ function encodable(text: string, font: PDFFont) {
     .join("");
 }
 
-function wrap(text: string, font: PDFFont, size: number, width: number) {
+export function wrap(text: string, font: PDFFont, size: number, width: number) {
   const lines: string[] = [];
   let line = "";
   for (const word of encodable(text, font).split(" ")) {
@@ -56,6 +59,16 @@ function wrap(text: string, font: PDFFont, size: number, width: number) {
   }
   if (line) lines.push(line);
   return lines;
+}
+
+/** A picture that can't be drawn must fail before signing, not when the signed PDF is made. */
+export async function drawable(image: string) {
+  try {
+    const picture = await (await PDFDocument.create()).embedPng(image);
+    return picture.width <= 2000 && picture.height <= 1000;
+  } catch {
+    return false;
+  }
 }
 
 /** Throws a message meant for the landlord when the PDF can't be signed here. */
@@ -87,7 +100,7 @@ function describe(event: SigningEvent, signers: Signer[]) {
     case "opened":
       return `${who} opened the document${from}`;
     case "signed":
-      return `${who} agreed and signed${from}`;
+      return `${who} signed${from}`;
     default:
       return null;
   }
@@ -127,7 +140,25 @@ export async function buildSignedPdf(
       const h = field.h * box.height;
       const x = box.x + field.x * box.width;
       const y = box.y + box.height - field.y * box.height - h;
-      if (field.type !== "date") {
+      const answer = answerOf(signer);
+      if (field.type === "agree" || field.type === "disagree") {
+        if (answer?.agreed === (field.type === "agree")) {
+          const cross = { thickness: 1.4, color: INK };
+          page.drawLine({ start: { x: x + 1.5, y: y + 1.5 }, end: { x: x + w - 1.5, y: y + h - 1.5 }, ...cross });
+          page.drawLine({ start: { x: x + 1.5, y: y + h - 1.5 }, end: { x: x + w - 1.5, y: y + 1.5 }, ...cross });
+        }
+      } else if (field.type === "reasons") {
+        if (!answer?.reasons) continue;
+        let size = 10;
+        let lines = wrap(answer.reasons, font, size, w - 8);
+        while (lines.length * size * 1.25 > h - 6 && size > 3) {
+          size -= 0.5;
+          lines = wrap(answer.reasons, font, size, w - 8);
+        }
+        lines.forEach((text, i) =>
+          page.drawText(text, { x: x + 4, y: y + h - 2 - (i + 1) * size * 1.25, size, font, color: INK })
+        );
+      } else if (field.type !== "date") {
         const image = images.get(signer.id)![field.type];
         if (!image) throw new Error(`${signer.name}'s ${field.type} is missing`);
         const { width, height } = image.scaleToFit(w, h);
@@ -177,9 +208,17 @@ export async function buildSignedPdf(
     page.drawImage(image, { x: 60, y: y - size.height + 6, width: size.width, height: size.height });
     y -= size.height + 8;
     line(`Signed as: ${signer.signed_name}`);
-    line(`Signing link emailed to: ${signer.email}, ${formatDateTime(signer.invited_at)}`);
-    line(`First opened: ${formatDateTime(signer.viewed_at)}`);
+    if (signer.invited_at) {
+      line(`Signing link emailed to: ${signer.email}, ${formatDateTime(signer.invited_at)}`);
+      line(`First opened: ${formatDateTime(signer.viewed_at)}`);
+    } else {
+      line(`Signed while logged in to TenantPorch as: ${signer.email}`);
+    }
     line(`Signed: ${formatDateTime(signer.signed_at)}`);
+    const answer = answerOf(signer);
+    if (answer) {
+      line(answer.agreed ? "Agreed with the report" : `Disagreed with the report: ${answer.reasons}`);
+    }
     line(`IP address: ${signer.ip_address ?? "Not recorded"}`);
     line(`Browser: ${signer.user_agent ?? "Not recorded"}`);
   }
@@ -192,10 +231,16 @@ export async function buildSignedPdf(
   }
 
   y -= 16;
-  line(`Each signer agreed to this statement before signing: "${CONSENT_TEXT}"`, { grey: true });
+  const report = signers.some((signer) => signer.fields.some((field) => field.type === "agree"));
+  line(
+    report
+      ? `The tenant agreed to this statement before signing: "${REPORT_CONSENT}" The landlord agreed to this one: "${LANDLORD_REPORT_CONSENT}"`
+      : `Each signer agreed to this statement before signing: "${CONSENT_TEXT}"`,
+    { grey: true }
+  );
   const texted = events.some((event) => event.action === "link_texted");
   line(
-    `Each signer used a private link sent only to the email address${texted ? " or mobile number" : ""} shown. TenantPorch did not check photo ID as part of signing.`,
+    `Each signer${signers.some((s) => !s.invited_at) ? " who was not logged in to TenantPorch" : ""} used a private link sent only to the email address${texted ? " or mobile number" : ""} shown. TenantPorch did not check photo ID as part of signing.`,
     { grey: true }
   );
 

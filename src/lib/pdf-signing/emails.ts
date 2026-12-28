@@ -83,6 +83,7 @@ export function sendSignedCopy(input: {
   name: string;
   title: string;
   landlordEmail: string;
+  notes: string[];
   filename: string;
   pdf: Buffer;
 }) {
@@ -93,6 +94,7 @@ export function sendSignedCopy(input: {
     html: layout("Everyone has signed", [
       `Hi ${input.name},`,
       `The signed copy of "${input.title}" is attached. The audit log at the end shows who signed, and when the document was sent, opened and signed. Please keep it for your records.`,
+      ...input.notes,
     ]),
     attachments: [{ filename: input.filename, content: input.pdf }],
   });

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CONSENT_TEXT, type EarlierMarks, type PlacedField } from "@/lib/pdf-signing/types";
+import { CONSENT_TEXT, MAX_REASONS, REPORT_CONSENT, type EarlierMarks, type PlacedField, type ReportAnswer } from "@/lib/pdf-signing/types";
 import { PdfPages } from "./pdf-pages";
 import { Sheet } from "./sheet";
 import { SignatureInput } from "./signature-input";
@@ -10,6 +10,7 @@ import { SignatureInput } from "./signature-input";
 type Mark = "signature" | "initials";
 
 const VERB: Record<Mark, string> = { signature: "Sign here", initials: "Initial here" };
+const isMark = (field: PlacedField) => field.type === "signature" || field.type === "initials";
 const primaryButton =
   "rounded-xl bg-primary font-headline text-base font-bold text-on-primary disabled:opacity-50";
 
@@ -42,6 +43,7 @@ export function SignForm({
   const [sheet, setSheet] = useState<{ mark: Mark; field: number } | "finish" | null>(null);
   /** The field last seen on screen. Kept by position so it never vouches for the one after it. */
   const [visible, setVisible] = useState<number | null>(null);
+  const [answer, setAnswer] = useState<{ agreed: boolean | null; reasons: string }>({ agreed: null, reasons: "" });
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -53,8 +55,12 @@ export function SignForm({
     () => [...unordered].sort((a, b) => a.page - b.page || a.y - b.y || a.x - b.x),
     [unordered]
   );
-  const total = fields.filter((field) => field.type !== "date").length;
-  const next = fields.findIndex((field, i) => field.type !== "date" && !marked.includes(i));
+  const total = fields.filter(isMark).length;
+  const asked = fields.some((field) => field.type === "agree");
+  const given: ReportAnswer | null =
+    answer.agreed === null ? null : { agreed: answer.agreed, reasons: answer.agreed ? null : answer.reasons.trim() };
+  const answered = !asked || (!!given && (given.agreed || !!given.reasons));
+  const next = fields.findIndex((field, i) => isMark(field) && !marked.includes(i));
   const finished = next === -1;
   const inView = visible === next;
 
@@ -110,7 +116,7 @@ export function SignForm({
       const response = await fetch(`/api/signing/sign/${token}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, image: images.signature, initials: images.initials, agreed }),
+        body: JSON.stringify({ name, image: images.signature, initials: images.initials, agreed, answer: given }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
@@ -159,16 +165,20 @@ export function SignForm({
               ),
               ...fields.map((field, i) =>
                 field.page !== page ? null : (
+                  field.type === "agree" || field.type === "disagree" || field.type === "reasons" ? (
+                    <Answer key={i} field={field} answer={given} />
+                  ) : (
                   <Field
                     key={i}
                     buttonRef={(element) => {
                       elements.current[i] = element;
                     }}
                     field={field}
-                    image={field.type !== "date" && marked.includes(i) ? images[field.type] : null}
+                    image={marked.includes(i) ? images[field.type as Mark] : null}
                     current={started && i === next}
                     onPress={() => press(i)}
                   />
+                  )
                 )
               ),
             ]}
@@ -214,6 +224,41 @@ export function SignForm({
       )}
       {sheet === "finish" && (
         <Sheet title="Finish signing" onClose={() => !busy && setSheet(null)}>
+          {asked && (
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-semibold">Does this report fairly show the condition of the home?</legend>
+              {([true, false] as const).map((value) => (
+                <label
+                  key={String(value)}
+                  className="flex cursor-pointer items-start gap-3 rounded-xl bg-surface-container-low px-4 py-3 text-sm"
+                >
+                  <input
+                    type="radio"
+                    name="report-answer"
+                    checked={answer.agreed === value}
+                    onChange={() => setAnswer({ ...answer, agreed: value })}
+                    className="mt-0.5 h-5 w-5 flex-shrink-0 accent-primary"
+                  />
+                  {value ? "Yes, I agree with the report" : "No, I disagree with the report"}
+                </label>
+              ))}
+              {answer.agreed === false && (
+                <label className="block text-sm font-semibold">
+                  What is wrong or missing?
+                  <textarea
+                    value={answer.reasons}
+                    onChange={(event) => setAnswer({ ...answer, reasons: event.target.value })}
+                    maxLength={MAX_REASONS}
+                    rows={4}
+                    className="mt-2 w-full rounded-xl bg-surface-container-low px-4 py-3 text-base font-normal"
+                  />
+                  <span className="font-normal text-on-surface-variant">
+                    This is written on the report. You can still sign it.
+                  </span>
+                </label>
+              )}
+            </fieldset>
+          )}
           <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-surface-container-low px-4 py-4 text-sm leading-relaxed">
             <input
               type="checkbox"
@@ -221,13 +266,13 @@ export function SignForm({
               onChange={(event) => setAgreed(event.target.checked)}
               className="mt-1 h-5 w-5 flex-shrink-0 accent-primary"
             />
-            {CONSENT_TEXT}
+            {asked ? REPORT_CONSENT : CONSENT_TEXT}
           </label>
           {alert}
           <button
             type="button"
             onClick={submit}
-            disabled={!agreed || busy}
+            disabled={!agreed || !answered || busy}
             className={`${primaryButton} w-full py-3.5`}
           >
             {busy ? "Saving your signature…" : "Agree and sign"}
@@ -291,6 +336,29 @@ const position = (field: PlacedField) => ({
   height: `${field.h * 100}%`,
 });
 
+/** The tenant's tick or reasons, once chosen in the last step. */
+function Answer({ field, answer }: { field: PlacedField; answer: ReportAnswer | null }) {
+  if (!answer) return null;
+  if (field.type === "reasons") {
+    return (
+      <span
+        className="absolute overflow-hidden whitespace-pre-wrap p-[0.5%] text-[6px] leading-tight text-black sm:text-xs"
+        style={position(field)}
+      >
+        {answer.reasons}
+      </span>
+    );
+  }
+  return answer.agreed === (field.type === "agree") ? (
+    <span
+      className="absolute flex items-center justify-center text-[9px] font-bold leading-none text-black sm:text-base"
+      style={position(field)}
+    >
+      ✕
+    </span>
+  ) : null;
+}
+
 function EarlierMark({ field, marks }: { field: PlacedField; marks: EarlierMarks }) {
   if (field.type === "date") {
     return (
@@ -302,6 +370,7 @@ function EarlierMark({ field, marks }: { field: PlacedField; marks: EarlierMarks
       </span>
     );
   }
+  if (field.type !== "signature" && field.type !== "initials") return <Answer field={field} answer={marks.answer} />;
   const image = marks[field.type];
   return (
     image && (
@@ -345,7 +414,7 @@ function Field({
       ref={buttonRef}
       type="button"
       onClick={onPress}
-      aria-label={image ? `Change your ${field.type}` : `${VERB[field.type]}, page ${field.page + 1}`}
+      aria-label={image ? `Change your ${field.type}` : `${VERB[field.type as Mark]}, page ${field.page + 1}`}
       // The ::after makes small fields easier to tap on a phone.
       className={`absolute flex items-center justify-center rounded-sm after:absolute after:-inset-3 ${
         current ? "ring-4 ring-[#e8732c]/50" : ""

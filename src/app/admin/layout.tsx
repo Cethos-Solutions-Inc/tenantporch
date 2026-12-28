@@ -10,6 +10,7 @@ const adminNav: NavItem[] = [
   { label: "Properties", href: "/admin/properties", icon: "domain" },
   { label: "Leases", href: "/admin/leases", icon: "description" },
   { label: "Sign a PDF", href: "/admin/signing", icon: "draw" },
+  { label: "Inspections", href: "/admin/inspections", icon: "fact_check" },
   { label: "Lease Templates", href: "/admin/lease-templates", icon: "library_books" },
   { label: "Applications", href: "/admin/applications", icon: "assignment" },
   { label: "Tenants", href: "/admin/tenants", icon: "group" },

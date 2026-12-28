@@ -36,7 +36,7 @@ export function TopBar({ user, role = "tenant" }: TopBarProps) {
     : "?";
 
   return (
-    <header className="flex justify-between items-center w-full px-6 py-4 h-16 bg-surface-bright fixed top-0 z-50 shadow-ambient-sm lg:hidden">
+    <header className="flex justify-between items-center w-full px-6 h-[calc(4rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] bg-surface-bright fixed top-0 z-50 shadow-ambient-sm lg:hidden">
       <div className="flex items-center gap-4">
         <Logo height={24} type={role === "landlord" ? "landlord" : "tenant"} />
       </div>

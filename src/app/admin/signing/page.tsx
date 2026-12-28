@@ -17,8 +17,9 @@ function signerStatus(signer: Signer) {
   if (signer.signed_at) return `Signed ${when(signer.signed_at)}`;
   if (signer.status === "waiting") return "Gets a link after the tenant signs";
   if (signer.viewed_at) return `Opened ${when(signer.viewed_at)}, not signed yet`;
-  if (signer.email_error) return "Has no working link yet";
-  return `Link emailed ${when(signer.invited_at!)}, not opened yet`;
+  const texted = signer.phone && !signer.text_error;
+  if (signer.email_error && !texted) return "Has no working link yet";
+  return `Link ${signer.email_error ? "texted" : "emailed"} ${when(signer.invited_at!)}, not opened yet`;
 }
 
 function requestStatus(request: RequestWithSigners) {
@@ -69,6 +70,9 @@ export default async function SigningPage() {
                 {signerStatus(signer)}
                 {signer.email_error && (
                   <span className="block text-error">Their last email wasn&apos;t sent: {signer.email_error}</span>
+                )}
+                {signer.text_error && (
+                  <span className="block text-error">Their last text wasn&apos;t sent: {signer.text_error}</span>
                 )}
               </li>
             ))}

@@ -24,13 +24,20 @@ const TYPES: FieldType[] = ["signature", "initials", "date"];
 
 const inputClass = "mt-1 w-full rounded-xl bg-surface-container-low px-4 py-3 text-sm font-normal";
 
-export function NewRequestForm({ landlord }: { landlord: { name: string; email: string } }) {
+export function NewRequestForm({
+  landlord,
+  canText,
+}: {
+  landlord: { name: string; email: string };
+  canText: boolean;
+}) {
   const router = useRouter();
   const [file, setFile] = useState<File | null>(null);
   const [data, setData] = useState<ArrayBuffer | null>(null);
   const [pageCount, setPageCount] = useState(0);
   const [title, setTitle] = useState("");
   const [people, setPeople] = useState({ tenant: { name: "", email: "" }, landlord });
+  const [phone, setPhone] = useState("");
   const [tool, setTool] = useState<{ role: SignerRole; type: FieldType }>({
     role: "tenant",
     type: "signature",
@@ -96,6 +103,7 @@ export function NewRequestForm({ landlord }: { landlord: { name: string; email: 
         signers: ROLES.map((role) => ({
           role,
           ...people[role],
+          ...(role === "tenant" && phone.trim() ? { phone } : {}),
           fields: placed
             .filter((field) => field.role === role)
             .map(({ type, page, x, y, w, h }) => ({ type, page, x, y, w, h })),
@@ -148,6 +156,15 @@ export function NewRequestForm({ landlord }: { landlord: { name: string; email: 
                 />
               </label>
             ))}
+            {role === "tenant" && canText && (
+              <label className="block text-sm font-semibold">
+                Mobile number (optional)
+                <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className={inputClass} />
+                <span className="mt-1 block font-normal text-on-surface-variant">
+                  Also texts them the link. Add it only if they agreed to get texts.
+                </span>
+              </label>
+            )}
           </fieldset>
         ))}
       </section>
@@ -248,7 +265,7 @@ export function NewRequestForm({ landlord }: { landlord: { name: string; email: 
           {busy ? "Sending…" : `Send to ${people.tenant.email.trim() || "the tenant"}`}
         </button>
         <p className="text-center text-sm text-on-surface-variant">
-          {missing || "This emails the tenant now. You get your own link once they have signed."}
+          {missing || `This emails${phone.trim() ? " and texts" : ""} the tenant now. You get your own link once they have signed.`}
         </p>
       </div>
     </div>

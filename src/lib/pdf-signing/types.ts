@@ -45,6 +45,9 @@ export interface Signer {
   ip_address: string | null;
   user_agent: string | null;
   email_error: string | null;
+  /** Optional mobile number that also gets the link by text. */
+  phone: string | null;
+  text_error: string | null;
 }
 
 export interface SigningEvent {

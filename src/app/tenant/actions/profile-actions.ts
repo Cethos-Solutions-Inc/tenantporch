@@ -27,7 +27,7 @@ export async function updateTenantProfile(formData: FormData) {
     }
 
     // Extract form fields
-    const phone = formData.get("phone") as string;
+    const phone = formData.get("phone") as string | null;
     const emergencyContactName = formData.get("emergency_contact_name") as string;
     const emergencyContactPhone = formData.get("emergency_contact_phone") as string;
 
@@ -35,7 +35,8 @@ export async function updateTenantProfile(formData: FormData) {
     const { error: updateError } = await supabase
       .from("rp_users")
       .update({
-        phone: phone || null,
+        // Forms without a phone field must not erase the saved number.
+        ...(phone === null ? {} : { phone: phone || null }),
         emergency_contact_name: emergencyContactName || null,
         emergency_contact_phone: emergencyContactPhone || null,
       })
@@ -54,6 +55,33 @@ export async function updateTenantProfile(formData: FormData) {
       error: error instanceof Error ? error.message : "An unexpected error occurred",
     };
   }
+}
+
+/** Turns text messages on or off for the signed-in tenant. */
+export async function updateMyTexts(on: boolean): Promise<{ success: boolean; error?: string }> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { success: false, error: "Not authenticated" };
+
+  const { data: rpUser } = await supabase
+    .from("rp_users")
+    .select("id, phone")
+    .eq("auth_id", user.id)
+    .single();
+  if (!rpUser) return { success: false, error: "User profile not found" };
+  if (on && !rpUser.phone) {
+    return { success: false, error: "Ask your landlord to add your mobile number first." };
+  }
+
+  const { error } = await supabase
+    .from("rp_users")
+    .update({ notification_sms: on === true })
+    .eq("id", rpUser.id);
+  if (error) return { success: false, error: error.message };
+  revalidatePath("/tenant/profile");
+  return { success: true };
 }
 
 /**

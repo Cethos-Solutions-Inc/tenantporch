@@ -1,0 +1,88 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { TextsPanel } from "@/components/texting/texts-panel";
+import { ALBERTA_TIME } from "@/lib/pdf-signing/types";
+import { currentLandlord } from "@/lib/pdf-signing/service";
+import { getSettings, hasTexting, listTenants, listTexts, type TextMessage } from "@/lib/texting/service";
+import { isTwilioConfigured } from "@/lib/texting/twilio";
+
+export const dynamic = "force-dynamic";
+
+const KINDS: Record<TextMessage["kind"], string> = {
+  documents: "Document",
+  rent: "Rent or bill",
+  updates: "Update",
+  custom: "Your message",
+  test: "Test",
+};
+
+const STATUSES: Record<string, string> = {
+  sent: "Sent",
+  delivered: "Delivered",
+  undelivered: "Not delivered",
+  failed: "Not sent",
+  unknown: "May not have been sent",
+};
+
+const when = (iso: string) =>
+  new Date(iso).toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short", timeZone: ALBERTA_TIME });
+
+export default async function TextsPage() {
+  const landlord = await currentLandlord();
+  if (!landlord) redirect("/login");
+
+  const header = (
+    <div>
+      <h1 className="font-headline text-3xl font-extrabold text-primary">Texts</h1>
+      <p className="text-sm text-on-surface-variant">Text tenants about documents, rent and updates.</p>
+    </div>
+  );
+  if (!(await hasTexting(landlord.id))) {
+    return (
+      <section className="mx-auto max-w-4xl space-y-6 pb-24">
+        {header}
+        <p className="rounded-2xl bg-surface-container-lowest p-8 text-center text-sm text-on-surface-variant">
+          Texting is an add-on.{" "}
+          <Link href="/admin/plan" className="font-semibold text-primary underline">
+            See your plan
+          </Link>
+        </p>
+      </section>
+    );
+  }
+
+  const [settings, tenants, texts] = await Promise.all([
+    getSettings(landlord.id),
+    listTenants(landlord.id),
+    listTexts(landlord.id),
+  ]);
+  return (
+    <section className="mx-auto max-w-4xl space-y-6 pb-24">
+      {header}
+      <TextsPanel ready={isTwilioConfigured()} settings={settings} tenants={tenants} />
+      <div className="space-y-4 rounded-2xl bg-surface-container-lowest p-6 shadow-ambient-sm">
+        <h2 className="font-bold text-on-surface">Latest texts</h2>
+        {texts.length === 0 && <p className="text-sm text-on-surface-variant">Nothing has been texted yet.</p>}
+        <ul className="divide-y divide-outline-variant/20">
+          {texts.map((text) => (
+            <li key={text.id} className="space-y-1 py-3 text-sm">
+              <div className="flex flex-wrap justify-between gap-2">
+                <span className="font-semibold text-on-surface">
+                  {text.to_name} <span className="font-normal text-on-surface-variant">{text.to_phone}</span>
+                </span>
+                <span className="text-on-surface-variant">
+                  {KINDS[text.kind]}, {when(text.created_at)}
+                </span>
+              </div>
+              <p className="whitespace-pre-line break-words text-on-surface-variant">{text.body}</p>
+              <p className={text.error ? "text-error" : "text-on-surface-variant"}>
+                {STATUSES[text.status] ?? "On its way"}
+                {text.error && `: ${text.error}`}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}

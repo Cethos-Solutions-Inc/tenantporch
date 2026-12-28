@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { createNotification } from "@/lib/notifications";
+import { textTenant } from "@/lib/texting/service";
 import { sendUtilityBillEmail } from "@/lib/email";
 import { getUtilityLabel } from "@/lib/utility-types";
 
@@ -318,6 +319,12 @@ export async function recordUtilityPayment(billId: string, formData: FormData) {
         body: `Your ${getUtilityLabel(bill.utility_type)} utility payment has been recorded.`,
         type: "payment",
       });
+      await textTenant({
+        landlordId: rpUser.id,
+        tenantId: tenant.id,
+        kind: "rent",
+        body: `Your ${getUtilityLabel(bill.utility_type)} payment was recorded.`,
+      });
     }
 
     revalidatePath("/admin/utilities");
@@ -429,6 +436,12 @@ async function _sendBillToTenants(
       body: `Your share: ${formatCurrencySimple(Number(bill.tenant_amount), currency)} — Due ${dueDateStr}`,
       type: "payment",
       urgency: isReminder ? "high" : "normal",
+    });
+    await textTenant({
+      landlordId: rpUser.id,
+      tenantId: tenant.id,
+      kind: "rent",
+      body: `${isReminder ? "Reminder: your" : "Your"} share of the ${utilityLabel} bill is $${Number(bill.tenant_amount).toFixed(2)}, due ${bill.due_date ? dueDateStr : "on receipt"}. Details are in your email.`,
     });
 
     // Email

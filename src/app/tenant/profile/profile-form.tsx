@@ -1,14 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import { updateTenantProfile, changePassword } from "@/app/tenant/actions/profile-actions";
+import { updateTenantProfile, changePassword, updateMyTexts } from "@/app/tenant/actions/profile-actions";
 import { toast } from "sonner";
 
-export function ProfileForm({ smsAvailable = false }: { smsAvailable?: boolean }) {
+export function ProfileForm({
+  smsAvailable = false,
+  initialSms = false,
+}: {
+  smsAvailable?: boolean;
+  initialSms?: boolean;
+}) {
   const [emergencyName, setEmergencyName] = useState("");
   const [emergencyPhone, setEmergencyPhone] = useState("");
   const [emailNotifs, setEmailNotifs] = useState(true);
-  const [smsNotifs, setSmsNotifs] = useState(false);
+  const [smsNotifs, setSmsNotifs] = useState(initialSms);
+  const [savingSms, setSavingSms] = useState(false);
   const [pushNotifs, setPushNotifs] = useState(true);
 
   // Password fields
@@ -20,11 +27,28 @@ export function ProfileForm({ smsAvailable = false }: { smsAvailable?: boolean }
   const [savingProfile, setSavingProfile] = useState(false);
   const [updatingPassword, setUpdatingPassword] = useState(false);
 
+  async function handleSmsToggle() {
+    const on = !smsNotifs;
+    setSavingSms(true);
+    try {
+      const result = await updateMyTexts(on);
+      if (result.success) {
+        setSmsNotifs(on);
+        toast.success(on ? "Texts are on." : "Texts are off.");
+      } else {
+        toast.error(result.error ?? "Failed to save changes.");
+      }
+    } catch {
+      toast.error("An unexpected error occurred.");
+    } finally {
+      setSavingSms(false);
+    }
+  }
+
   async function handleSaveProfile() {
     setSavingProfile(true);
     try {
       const formData = new FormData();
-      formData.append("phone", "");
       formData.append("emergency_contact_name", emergencyName);
       formData.append("emergency_contact_phone", emergencyPhone);
       const result = await updateTenantProfile(formData);
@@ -122,12 +146,15 @@ export function ProfileForm({ smsAvailable = false }: { smsAvailable?: boolean }
                 <div>
                   <p className="font-semibold text-primary">SMS Alerts</p>
                   <p className="text-xs text-on-surface-variant">
-                    Urgent emergency and maintenance entries.
+                    Documents to sign, rent reminders and updates.
                   </p>
                 </div>
               </div>
               <button
-                onClick={() => setSmsNotifs(!smsNotifs)}
+                onClick={handleSmsToggle}
+                disabled={savingSms}
+                aria-label="SMS alerts"
+                aria-pressed={smsNotifs}
                 className={`w-12 h-6 rounded-full relative flex items-center px-1 transition-colors ${
                   smsNotifs ? "bg-secondary-container" : "bg-surface-variant"
                 }`}

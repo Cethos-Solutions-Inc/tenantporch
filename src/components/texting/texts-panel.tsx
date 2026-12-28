@@ -50,17 +50,18 @@ function useAction() {
 }
 
 export function TextsPanel({
-  ready,
+  problems,
   settings,
   tenants,
 }: {
-  ready: boolean;
+  problems: string[];
   settings: TextSettings;
   tenants: TextableTenant[];
 }) {
+  const ready = problems.length === 0;
   return (
     <>
-      <TestText ready={ready} />
+      <TestText problems={problems} />
       <AutomaticTexts settings={settings} />
       <div className={card}>
         <div>
@@ -83,7 +84,8 @@ export function TextsPanel({
   );
 }
 
-function TestText({ ready }: { ready: boolean }) {
+function TestText({ problems }: { problems: string[] }) {
+  const ready = problems.length === 0;
   const { busy, run } = useAction();
   const [phone, setPhone] = useState("");
   return (
@@ -105,9 +107,14 @@ function TestText({ ready }: { ready: boolean }) {
           </button>
         </div>
       ) : (
-        <p className="text-sm text-on-surface-variant">
-          No texts can go out until the Twilio account and number are added to the app&apos;s settings.
-        </p>
+        <div className="text-sm text-on-surface-variant">
+          <p>No texts can go out until this is fixed in the app&apos;s Vercel settings:</p>
+          <ul className="list-disc pl-5">
+            {problems.map((problem) => (
+              <li key={problem}>{problem}</li>
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   );

@@ -4,7 +4,7 @@ import { TextsPanel } from "@/components/texting/texts-panel";
 import { ALBERTA_TIME } from "@/lib/pdf-signing/types";
 import { currentLandlord } from "@/lib/pdf-signing/service";
 import { getSettings, hasTexting, listTenants, listTexts, type TextMessage } from "@/lib/texting/service";
-import { isTwilioConfigured } from "@/lib/texting/twilio";
+import { twilioProblems } from "@/lib/texting/twilio";
 
 export const dynamic = "force-dynamic";
 
@@ -59,7 +59,7 @@ export default async function TextsPage() {
   return (
     <section className="mx-auto max-w-4xl space-y-6 pb-24">
       {header}
-      <TextsPanel ready={isTwilioConfigured()} settings={settings} tenants={tenants} />
+      <TextsPanel problems={twilioProblems()} settings={settings} tenants={tenants} />
       <div className="space-y-4 rounded-2xl bg-surface-container-lowest p-6 shadow-ambient-sm">
         <h2 className="font-bold text-on-surface">Latest texts</h2>
         {texts.length === 0 && <p className="text-sm text-on-surface-variant">Nothing has been texted yet.</p>}

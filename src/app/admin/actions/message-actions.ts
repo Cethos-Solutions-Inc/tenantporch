@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { createNotification } from "@/lib/notifications";
+import { appUrl, textTenant } from "@/lib/texting/service";
 
 export async function sendMessage(formData: FormData) {
   try {
@@ -76,6 +77,12 @@ export async function sendMessage(formData: FormData) {
       body: preview,
       type: "message",
       urgency: isFormalNotice ? "high" : "normal",
+    });
+    await textTenant({
+      landlordId: rpUser.id,
+      tenantId: recipientId,
+      kind: "updates",
+      body: `You have a new ${isFormalNotice ? "formal notice" : "message"} in your portal: ${appUrl()}/tenant/messages`,
     });
 
     revalidatePath("/admin/messages");
@@ -214,6 +221,12 @@ export async function replyToMessageAdmin(formData: FormData) {
       body: preview,
       type: "message",
       urgency: "normal",
+    });
+    await textTenant({
+      landlordId: rpUser.id,
+      tenantId: newRecipientId,
+      kind: "updates",
+      body: `You have a new message in your portal: ${appUrl()}/tenant/messages`,
     });
 
     revalidatePath("/admin/messages");

@@ -4,7 +4,7 @@ import { StatusBadge } from "@/components/shared/status-badge";
 import { ProfileForm } from "./profile-form";
 import { getLeaseDisplayStatus } from "@/lib/lease-utils";
 import { IdVerificationForm } from "@/components/forms/id-verification-form";
-import { isFeatureAvailable } from "@/lib/feature-gates";
+import { hasTexting } from "@/lib/texting/service";
 
 export default async function ProfilePage() {
   const supabase = await createClient();
@@ -57,32 +57,7 @@ export default async function ProfilePage() {
     }
   }
 
-  // Check if tenant's landlord has SMS feature enabled
-  let smsAvailable = false;
-  if (property?.landlord_id) {
-    const { data: landlordProfile } = await supabase
-      .from("rp_landlord_profiles")
-      .select("id, plan_id, rp_plans(slug)")
-      .eq("user_id", property.landlord_id)
-      .single();
-
-    if (landlordProfile) {
-      const planSlug = (landlordProfile.rp_plans as any)?.slug ?? "free";
-      let activeAddonSlugs: string[] = [];
-
-      const { data: activeAddons } = await supabase
-        .from("rp_landlord_addons")
-        .select("addon_id, rp_plan_addons(slug)")
-        .eq("landlord_profile_id", landlordProfile.id)
-        .eq("status", "active");
-
-      activeAddonSlugs = (activeAddons ?? [])
-        .map((a) => (a.rp_plan_addons as any)?.slug)
-        .filter(Boolean);
-
-      smsAvailable = isFeatureAvailable("sms_notifications", planSlug, activeAddonSlugs);
-    }
-  }
+  const smsAvailable = property?.landlord_id ? await hasTexting(property.landlord_id) : false;
 
   const leaseDisplayStatus = lease ? getLeaseDisplayStatus(lease) : null;
 
@@ -224,7 +199,7 @@ export default async function ProfilePage() {
               expiresAt: (rpUser as any).stripe_identity_expires_at ?? null,
             }}
           />
-          <ProfileForm smsAvailable={smsAvailable} />
+          <ProfileForm smsAvailable={smsAvailable} initialSms={!!rpUser.notification_sms} />
         </div>
       </div>
     </section>

@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { createNotification } from "@/lib/notifications";
+import { shorten, textTenant } from "@/lib/texting/service";
 
 export async function createMaintenanceRequest(formData: FormData) {
   try {
@@ -159,6 +160,12 @@ export async function updateMaintenanceStatus(
         body: `Your request '${requestTitle}' has been updated to ${status}.`,
         type: "maintenance",
         urgency: urgencyMap[status] ?? "normal",
+      });
+      await textTenant({
+        landlordId: rpUser.id,
+        tenantId,
+        kind: "updates",
+        body: `Your maintenance request "${shorten(requestTitle)}" is now ${status.replace(/_/g, " ")}.`,
       });
     }
 

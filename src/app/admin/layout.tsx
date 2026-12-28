@@ -18,6 +18,7 @@ const adminNav: NavItem[] = [
   { label: "Maintenance", href: "/admin/maintenance", icon: "handyman" },
   { label: "Documents", href: "/admin/documents", icon: "description" },
   { label: "Messages", href: "/admin/messages", icon: "mail" },
+  { label: "Texts", href: "/admin/texts", icon: "sms" },
   { label: "Plan", href: "/admin/plan", icon: "workspace_premium" },
   { label: "Settings", href: "/admin/settings", icon: "settings" },
 ];

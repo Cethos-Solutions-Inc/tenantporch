@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { createRequest, currentLandlord } from "@/lib/pdf-signing/service";
 import { openForSigning } from "@/lib/pdf-signing/stamp";
+import { normalizePhone } from "@/lib/texting/twilio";
 import { MAX_PDF_BYTES } from "@/lib/pdf-signing/types";
 
 export const runtime = "nodejs";
@@ -30,7 +31,7 @@ const inputSchema = z.object({
   title: z.string().trim().min(1).max(150),
   // The tenant signs first, then the landlord.
   signers: z.tuple([
-    signerSchema.extend({ role: z.literal("tenant") }),
+    signerSchema.extend({ role: z.literal("tenant"), phone: z.string().trim().max(40).optional() }),
     signerSchema.extend({ role: z.literal("landlord") }),
   ]),
 });
@@ -57,6 +58,10 @@ export async function POST(request: NextRequest) {
     return fail("Fill in the title, both names and emails, and place a signature for each person");
   }
 
+  const [tenant, landlordSigner] = input.data.signers;
+  const phone = tenant.phone ? normalizePhone(tenant.phone) : undefined;
+  if (phone === null) return fail("The tenant's mobile number must be a Canadian or US number");
+
   const pdf = new Uint8Array(await file.arrayBuffer());
   try {
     const pageCount = (await openForSigning(pdf)).getPageCount();
@@ -67,7 +72,7 @@ export async function POST(request: NextRequest) {
       title: input.data.title,
       origin: process.env.NEXT_PUBLIC_APP_URL || request.nextUrl.origin,
       pdf,
-      signers: input.data.signers,
+      signers: [{ ...tenant, phone }, landlordSigner],
     });
     return NextResponse.json(result);
   } catch (error) {

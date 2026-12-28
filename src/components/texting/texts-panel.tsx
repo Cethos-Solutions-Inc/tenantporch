@@ -1,0 +1,249 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { toast } from "sonner";
+import {
+  saveTextSettings,
+  sendCustomText,
+  sendTestText,
+  setTenantTexts,
+} from "@/app/admin/actions/text-actions";
+import type { AutomaticKind, TextableTenant, TextResult, TextSettings } from "@/lib/texting/service";
+
+const card = "space-y-4 rounded-2xl bg-surface-container-lowest p-6 shadow-ambient-sm";
+const input = "w-full rounded-xl bg-surface-container-low px-4 py-3 text-sm font-normal";
+const button = "rounded-xl bg-primary px-5 py-3 text-sm font-bold text-on-primary disabled:opacity-50";
+const SOMEONE_ELSE = "other";
+
+const AUTOMATIC: { kind: AutomaticKind; label: string; detail: string }[] = [
+  {
+    kind: "documents",
+    label: "Documents",
+    detail: "A PDF to sign, a finished signed copy, or a deposit statement.",
+  },
+  {
+    kind: "rent",
+    label: "Rent and bills",
+    detail: "A reminder 3 days before rent is due, new utility bills, and payments you record.",
+  },
+  { kind: "updates", label: "Updates", detail: "Your portal messages and maintenance progress." },
+];
+
+/** Runs an action, says how it went, and reports whether it worked. */
+function useAction() {
+  const [busy, start] = useTransition();
+  const run = (action: () => Promise<TextResult>, done: string, onDone?: () => void) =>
+    start(async () => {
+      try {
+        const result = await action();
+        if (!result.ok) {
+          toast.error(result.error);
+          return;
+        }
+        toast.success(done);
+        onDone?.();
+      } catch {
+        toast.error("Something went wrong. Please try again.");
+      }
+    });
+  return { busy, run };
+}
+
+export function TextsPanel({
+  ready,
+  settings,
+  tenants,
+}: {
+  ready: boolean;
+  settings: TextSettings;
+  tenants: TextableTenant[];
+}) {
+  return (
+    <>
+      <TestText ready={ready} />
+      <AutomaticTexts settings={settings} />
+      <div className={card}>
+        <div>
+          <h2 className="font-bold text-on-surface">Who gets texts</h2>
+          <p className="text-sm text-on-surface-variant">
+            Turn this on only for tenants who agreed to get texts. They can reply STOP at any time.
+          </p>
+        </div>
+        {tenants.length === 0 && (
+          <p className="text-sm text-on-surface-variant">
+            Tenants appear here once they are on a current or upcoming lease.
+          </p>
+        )}
+        {tenants.map((tenant) => (
+          <TenantRow key={`${tenant.id}-${tenant.phone}-${tenant.on}`} tenant={tenant} />
+        ))}
+      </div>
+      <CustomText ready={ready} tenants={tenants.filter((tenant) => tenant.on && tenant.phone)} />
+    </>
+  );
+}
+
+function TestText({ ready }: { ready: boolean }) {
+  const { busy, run } = useAction();
+  const [phone, setPhone] = useState("");
+  return (
+    <div className={card}>
+      <h2 className="font-bold text-on-surface">{ready ? "Twilio is set up" : "Twilio isn't set up yet"}</h2>
+      {ready ? (
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="min-w-56 flex-1 text-sm font-semibold">
+            Your mobile number
+            <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className={`mt-1 ${input}`} />
+          </label>
+          <button
+            type="button"
+            className={button}
+            disabled={busy || !phone.trim()}
+            onClick={() => run(() => sendTestText(phone), "Test text sent")}
+          >
+            Send me a test
+          </button>
+        </div>
+      ) : (
+        <p className="text-sm text-on-surface-variant">
+          No texts can go out until the Twilio account and number are added to the app&apos;s settings.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function AutomaticTexts({ settings }: { settings: TextSettings }) {
+  const { busy, run } = useAction();
+  return (
+    <div className={card}>
+      <h2 className="font-bold text-on-surface">What gets texted automatically</h2>
+      {AUTOMATIC.map(({ kind, label, detail }) => (
+        <label key={kind} className="flex items-start gap-3 text-sm">
+          <input
+            type="checkbox"
+            className="mt-1 h-4 w-4"
+            checked={settings[kind]}
+            disabled={busy}
+            onChange={(e) => {
+              const next = { ...settings, [kind]: e.target.checked };
+              run(() => saveTextSettings(next), "Saved");
+            }}
+          />
+          <span>
+            <span className="block font-semibold text-on-surface">{label}</span>
+            <span className="text-on-surface-variant">{detail}</span>
+          </span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+function TenantRow({ tenant }: { tenant: TextableTenant }) {
+  const { busy, run } = useAction();
+  const [phone, setPhone] = useState(tenant.phone ?? "");
+  const save = (on: boolean) =>
+    run(() => setTenantTexts(tenant.id, phone, on), on ? `Texts are on for ${tenant.name}` : "Saved");
+  return (
+    <div className="flex flex-wrap items-center gap-3 text-sm">
+      <span className="min-w-40 flex-1 font-semibold text-on-surface">{tenant.name}</span>
+      <input
+        type="tel"
+        aria-label={`Mobile number for ${tenant.name}`}
+        placeholder="Mobile number"
+        value={phone}
+        onChange={(e) => setPhone(e.target.value)}
+        className={`${input} sm:w-48`}
+      />
+      {tenant.on && phone !== (tenant.phone ?? "") && (
+        <button type="button" disabled={busy} onClick={() => save(true)} className="font-semibold text-primary underline">
+          Save number
+        </button>
+      )}
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          className="h-4 w-4"
+          checked={tenant.on}
+          disabled={busy}
+          onChange={(e) => save(e.target.checked)}
+        />
+        Texts on
+      </label>
+    </div>
+  );
+}
+
+function CustomText({ ready, tenants }: { ready: boolean; tenants: TextableTenant[] }) {
+  const { busy, run } = useAction();
+  const [to, setTo] = useState("");
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [agreed, setAgreed] = useState(false);
+  const [body, setBody] = useState("");
+  const other = to === SOMEONE_ELSE;
+  const complete = body.trim() && (other ? name.trim() && phone.trim() && agreed : to);
+
+  return (
+    <div className={card}>
+      <h2 className="font-bold text-on-surface">Send a text</h2>
+      <label className="block text-sm font-semibold">
+        To
+        <select value={to} onChange={(e) => setTo(e.target.value)} className={`mt-1 ${input}`}>
+          <option value="">Choose who to text</option>
+          {tenants.map((tenant) => (
+            <option key={tenant.id} value={tenant.id}>
+              {tenant.name}
+            </option>
+          ))}
+          <option value={SOMEONE_ELSE}>Someone not in the portal</option>
+        </select>
+      </label>
+      {other && (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="text-sm font-semibold">
+            Name
+            <input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} className={`mt-1 ${input}`} />
+          </label>
+          <label className="text-sm font-semibold">
+            Mobile number
+            <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className={`mt-1 ${input}`} />
+          </label>
+          <label className="flex items-center gap-2 text-sm sm:col-span-2">
+            <input type="checkbox" className="h-4 w-4" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+            They agreed to get texts from me
+          </label>
+        </div>
+      )}
+      <label className="block text-sm font-semibold">
+        Message
+        <textarea
+          value={body}
+          maxLength={480}
+          rows={3}
+          onChange={(e) => setBody(e.target.value)}
+          className={`mt-1 ${input}`}
+        />
+      </label>
+      <p className="text-sm text-on-surface-variant">
+        Your name goes at the start, and &quot;Reply STOP to opt out&quot; at the end.
+      </p>
+      <button
+        type="button"
+        className={button}
+        disabled={busy || !ready || !complete}
+        onClick={() =>
+          run(
+            () =>
+              sendCustomText({ body, to: other ? { name, phone, agreed: true } : { tenantId: to } }),
+            "Text sent",
+            () => setBody("")
+          )
+        }
+      >
+        Send text
+      </button>
+    </div>
+  );
+}

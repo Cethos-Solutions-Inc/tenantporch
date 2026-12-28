@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { createNotification } from "@/lib/notifications";
+import { textTenant } from "@/lib/texting/service";
 
 export async function recordPayment(formData: FormData) {
   try {
@@ -110,6 +111,12 @@ export async function recordPayment(formData: FormData) {
         type: "payment",
         urgency: "normal",
       });
+      await textTenant({
+        landlordId: rpUser.id,
+        tenantId,
+        kind: "rent",
+        body: `A payment of $${amount.toFixed(2)} was recorded for your lease.`,
+      });
     }
 
     return { success: true, paymentId: payment.id };
@@ -192,6 +199,12 @@ export async function updatePaymentStatus(paymentId: string, status: string) {
         body: `Your payment status has been changed to ${status}.`,
         type: "payment",
         urgency: "normal",
+      });
+      await textTenant({
+        landlordId: rpUser.id,
+        tenantId,
+        kind: "rent",
+        body: `Your payment is now marked ${status}.`,
       });
     }
 

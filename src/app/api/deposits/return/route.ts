@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { NextRequest, NextResponse } from "next/server";
 import { createNotification } from "@/lib/notifications";
+import { appUrl, textTenant } from "@/lib/texting/service";
 import { sendDepositReturnEmail } from "@/lib/email";
 
 export async function POST(req: NextRequest) {
@@ -237,6 +238,12 @@ export async function POST(req: NextRequest) {
         body: `A deposit return statement of ${deposit.currency_code} $${formattedRefund} has been prepared for ${propertyAddress}.`,
         type: "lease",
         urgency: "high",
+      });
+      await textTenant({
+        landlordId: rpUser.id,
+        tenantId: tenant.id,
+        kind: "documents",
+        body: `Your deposit return statement is ready: ${appUrl()}/tenant/documents`,
       });
 
       // Send email

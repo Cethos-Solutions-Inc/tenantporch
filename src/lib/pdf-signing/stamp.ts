@@ -82,6 +82,8 @@ function describe(event: SigningEvent, signers: Signer[]) {
       return "Document uploaded and signing started";
     case "link_emailed":
       return `Signing link emailed to ${who} at ${event.detail}`;
+    case "link_texted":
+      return `Signing link texted to ${who} at ${event.detail}`;
     case "opened":
       return `${who} opened the document${from}`;
     case "signed":
@@ -191,8 +193,9 @@ export async function buildSignedPdf(
 
   y -= 16;
   line(`Each signer agreed to this statement before signing: "${CONSENT_TEXT}"`, { grey: true });
+  const texted = events.some((event) => event.action === "link_texted");
   line(
-    "Each signer used a private link sent only to the email address shown. TenantPorch did not check photo ID as part of signing.",
+    `Each signer used a private link sent only to the email address${texted ? " or mobile number" : ""} shown. TenantPorch did not check photo ID as part of signing.`,
     { grey: true }
   );
 

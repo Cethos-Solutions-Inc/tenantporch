@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "crypto";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import { canText, sendText, shorten } from "@/lib/texting/service";
 import { sendSignedCopy, sendSigningLink } from "./emails";
 import { buildSignedPdf } from "./stamp";
 import type { Signer, SigningRequest } from "./types";
@@ -112,7 +113,23 @@ async function landlordContact(db: Db, landlordId: string) {
   return { name: `${data.first_name} ${data.last_name}`.trim(), email: data.email as string };
 }
 
-/** Emails a fresh link. Any link sent to this signer before stops working. */
+/** Texts a signer who gave a mobile number. Null when no text was due. */
+async function textSigner(
+  request: SigningRequest,
+  signer: Signer,
+  text: { body: string; secret?: string }
+) {
+  if (!signer.phone || !(await canText(request.landlord_id, "documents"))) return null;
+  return sendText({
+    landlordId: request.landlord_id,
+    name: signer.name,
+    phone: signer.phone,
+    kind: "documents",
+    ...text,
+  });
+}
+
+/** Sends a fresh link by email, and by text when there is a number. Any link sent to this signer before stops working. */
 async function invite(db: Db, request: RequestWithSigners, signer: Signer) {
   const token = randomBytes(32).toString("base64url");
   const { data: invited, error } = await db
@@ -122,6 +139,7 @@ async function invite(db: Db, request: RequestWithSigners, signer: Signer) {
       token_hash: sha256(token),
       invited_at: new Date().toISOString(),
       email_error: null,
+      ...(signer.phone ? { text_error: null } : {}),
     })
     .eq("id", signer.id)
     .neq("status", "signed")
@@ -129,6 +147,7 @@ async function invite(db: Db, request: RequestWithSigners, signer: Signer) {
   if (error) throw new Error(error.message);
   if (!invited?.length) return null;
 
+  const url = `${request.app_origin}/sign/pdf/${token}`;
   const landlord = await landlordContact(db, request.landlord_id);
   const emailError = await sendSigningLink({
     to: signer.email,
@@ -136,7 +155,7 @@ async function invite(db: Db, request: RequestWithSigners, signer: Signer) {
     title: request.title,
     landlordName: landlord.name,
     landlordEmail: landlord.email,
-    url: `${request.app_origin}/sign/pdf/${token}`,
+    url,
     expiresAt: request.expires_at,
     othersSigned: signer.signing_order > 1,
   });
@@ -150,6 +169,20 @@ async function invite(db: Db, request: RequestWithSigners, signer: Signer) {
     signerId: signer.id,
     detail: emailError ?? signer.email,
   });
+
+  const text = await textSigner(request, signer, {
+    body: `"${shorten(request.title)}" is ready for you to sign. This link is only for you:`,
+    secret: url,
+  });
+  if (text) {
+    if (!text.ok) {
+      await db.from("rp_pdf_signing_signers").update({ text_error: text.error }).eq("id", signer.id);
+    }
+    await logEvent(db, request.id, text.ok ? "link_texted" : "link_text_failed", {
+      signerId: signer.id,
+      detail: text.ok ? signer.phone! : text.error,
+    });
+  }
   return emailError;
 }
 
@@ -158,7 +191,7 @@ export async function createRequest(input: {
   title: string;
   origin: string;
   pdf: Uint8Array;
-  signers: Pick<Signer, "role" | "name" | "email" | "fields">[];
+  signers: (Pick<Signer, "role" | "name" | "email" | "fields"> & { phone?: string })[];
 }) {
   const db = createAdminClient();
   const id = randomUUID();
@@ -307,6 +340,7 @@ export async function advance(requestId: string, landlordId: string): Promise<st
   }
 
   let pdf: Uint8Array;
+  const firstTime = request.status !== "completed";
   if (request.status === "completed") {
     pdf = await downloadPdf(request.signed_path!);
   } else {
@@ -360,6 +394,11 @@ export async function advance(requestId: string, landlordId: string): Promise<st
       signerId: signer.id,
       detail: emailError ?? signer.email,
     });
+    if (firstTime && !emailError) {
+      await textSigner(request, signer, {
+        body: `Everyone has signed "${shorten(request.title)}". The signed copy is in your email.`,
+      });
+    }
   }
   return problems.length ? problems.join("; ") : null;
 }

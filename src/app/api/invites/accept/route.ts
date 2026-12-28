@@ -1,3 +1,4 @@
+import { fileSignedPdfs } from "@/lib/pdf-signing/service";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { NextRequest, NextResponse } from "next/server";
 import { createNotification } from "@/lib/notifications";
@@ -94,6 +95,8 @@ export async function POST(req: NextRequest) {
     if (leaseTenantError) {
       console.error("Failed to link tenant to lease:", leaseTenantError);
       // Don't fail entirely — account was created
+    } else {
+      await fileSignedPdfs(invite.landlord_id);
     }
 
     // Mark invite as accepted

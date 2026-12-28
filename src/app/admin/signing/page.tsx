@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { RequestActions } from "@/components/pdf-signing/request-actions";
-import { currentLandlord, listRequests, type RequestWithSigners } from "@/lib/pdf-signing/service";
+import { currentLandlord, listRequests, listUnfiled, type RequestWithSigners } from "@/lib/pdf-signing/service";
 import { ALBERTA_TIME, type Signer } from "@/lib/pdf-signing/types";
 
 export const dynamic = "force-dynamic";
@@ -39,7 +39,7 @@ function sendLabel(request: RequestWithSigners) {
 export default async function SigningPage() {
   const landlord = await currentLandlord();
   if (!landlord) redirect("/login");
-  const requests = await listRequests(landlord.id);
+  const [requests, unfiled] = await Promise.all([listRequests(landlord.id), listUnfiled(landlord.id)]);
 
   return (
     <section className="mx-auto max-w-4xl space-y-6 pb-24">
@@ -89,6 +89,7 @@ export default async function SigningPage() {
             <RequestActions
               id={request.id}
               sendLabel={sendLabel(request)}
+              canFile={unfiled.includes(request.id)}
               canCancel={request.status === "sent" && !request.signers.every((signer) => signer.signed_at)}
             />
           </div>

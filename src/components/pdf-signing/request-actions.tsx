@@ -4,20 +4,29 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
+const DONE = {
+  send: "Email sent",
+  cancel: "Signing cancelled",
+  file: "Saved under Documents",
+};
+
 export function RequestActions({
   id,
   sendLabel,
+  canFile = false,
   canCancel,
 }: {
   id: string;
   sendLabel: string | null;
+  /** The signed copy can be put under Documents and isn't there. */
+  canFile?: boolean;
   canCancel: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
-  async function run(action: "send" | "cancel") {
+  async function run(action: keyof typeof DONE) {
     setBusy(true);
     try {
       const response = await fetch(`/api/signing/requests/${id}`, {
@@ -28,7 +37,7 @@ export function RequestActions({
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
       if (result.emailError) toast.error(`The email was not sent: ${result.emailError}`);
-      else toast.success(action === "send" ? "Email sent" : "Signing cancelled");
+      else toast.success(DONE[action]);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Something went wrong");
     } finally {
@@ -44,6 +53,11 @@ export function RequestActions({
       {sendLabel && (
         <button type="button" disabled={busy} onClick={() => run("send")} className={link}>
           {sendLabel}
+        </button>
+      )}
+      {canFile && (
+        <button type="button" disabled={busy} onClick={() => run("file")} className={link}>
+          Save to Documents
         </button>
       )}
       {canCancel && (

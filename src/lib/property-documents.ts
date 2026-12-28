@@ -17,12 +17,14 @@ export const documentUrl = (documentId: string) => `/api/documents/${documentId}
 export async function storeDocumentFile(
   propertyId: string,
   documentId: string,
-  file: File
+  file: File,
+  { replace = false } = {}
 ) {
   const { error } = await createAdminClient()
     .storage.from(BUCKET)
     .upload(storagePath(propertyId, documentId), file, {
       contentType: file.type || "application/octet-stream",
+      upsert: replace,
     });
   return error;
 }

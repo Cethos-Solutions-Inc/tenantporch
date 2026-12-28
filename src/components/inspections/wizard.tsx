@@ -15,6 +15,7 @@ import {
   type InspectionData,
   type InspectionItem,
 } from "@/lib/inspections/types";
+import { isInstalledApp, openInViewer } from "@/lib/installed-app";
 import { LANDLORD_REPORT_CONSENT } from "@/lib/pdf-signing/types";
 import { preparePhoto } from "./photos";
 import { useAutosave } from "./use-autosave";
@@ -220,6 +221,10 @@ export function InspectionWizard({
             onGo={go}
             onUploads={() => go(uploads[0].itemId)}
             onPreview={async () => {
+              if (isInstalledApp()) {
+                if (await flush()) openInViewer(`${url}/pdf`);
+                return;
+              }
               // Opened first: phones block a window that opens after a wait.
               const preview = window.open("", "_blank");
               if (await flush()) {

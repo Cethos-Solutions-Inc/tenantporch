@@ -1,36 +1,11 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
-import { Sidebar, type NavItem } from "@/components/layout/sidebar";
-import { BottomTabs, type TabItem } from "@/components/layout/bottom-tabs";
+import { Sidebar } from "@/components/layout/sidebar";
+import { BottomTabs } from "@/components/layout/bottom-tabs";
 import { TopBar } from "@/components/layout/top-bar";
+import { FileViewer } from "@/components/layout/file-viewer";
+import { adminNav, adminTabs } from "@/components/layout/admin-nav";
 import { PlanGateProvider } from "@/components/shared/plan-gate-provider";
-
-const adminNav: NavItem[] = [
-  { label: "Dashboard", href: "/admin/dashboard", icon: "dashboard" },
-  { label: "Properties", href: "/admin/properties", icon: "domain" },
-  { label: "Leases", href: "/admin/leases", icon: "description" },
-  { label: "Sign a PDF", href: "/admin/signing", icon: "draw" },
-  { label: "Inspections", href: "/admin/inspections", icon: "fact_check" },
-  { label: "Lease Templates", href: "/admin/lease-templates", icon: "library_books" },
-  { label: "Applications", href: "/admin/applications", icon: "assignment" },
-  { label: "Tenants", href: "/admin/tenants", icon: "group" },
-  { label: "Financials", href: "/admin/financials", icon: "payments" },
-  { label: "Utilities", href: "/admin/utilities", icon: "bolt" },
-  { label: "Maintenance", href: "/admin/maintenance", icon: "handyman" },
-  { label: "Documents", href: "/admin/documents", icon: "description" },
-  { label: "Messages", href: "/admin/messages", icon: "mail" },
-  { label: "Texts & WhatsApp", href: "/admin/texts", icon: "sms" },
-  { label: "Plan", href: "/admin/plan", icon: "workspace_premium" },
-  { label: "Settings", href: "/admin/settings", icon: "settings" },
-];
-
-const adminTabs: TabItem[] = [
-  { label: "Dashboard", href: "/admin/dashboard", icon: "space_dashboard" },
-  { label: "Properties", href: "/admin/properties", icon: "home_work" },
-  { label: "Financials", href: "/admin/financials", icon: "account_balance_wallet" },
-  { label: "Maintenance", href: "/admin/maintenance", icon: "build" },
-  { label: "More", href: "/admin/settings", icon: "more_horiz" },
-];
 
 export default async function AdminLayout({
   children,
@@ -143,7 +118,7 @@ export default async function AdminLayout({
             : null
         }
       />
-      <main className="lg:ml-64 pt-24 lg:pt-8 pb-24 lg:pb-8 px-4 md:px-8 min-h-screen">
+      <main className="lg:ml-64 pt-[calc(6rem+env(safe-area-inset-top))] lg:pt-8 pb-24 lg:pb-8 px-4 md:px-8 min-h-screen">
         <div className="max-w-7xl mx-auto">
           <PlanGateProvider
             planSlug={planSlug}
@@ -157,6 +132,7 @@ export default async function AdminLayout({
         </div>
       </main>
       <BottomTabs items={adminTabs} />
+      <FileViewer />
     </div>
   );
 }

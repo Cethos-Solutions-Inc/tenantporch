@@ -1,21 +1,20 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
-import { CONSENT_TEXT, type Signer, type SigningRequest } from "./types";
+import { ALBERTA_TIME, CONSENT_TEXT, type Signer, type SigningRequest } from "./types";
 
-const TIME_ZONE = "America/Edmonton";
 const INK = rgb(0.1, 0.1, 0.12);
 const GREY = rgb(0.4, 0.4, 0.43);
 
 const formatDate = (iso: string) =>
-  new Date(iso).toLocaleDateString("en-CA", { dateStyle: "long", timeZone: TIME_ZONE });
+  new Date(iso).toLocaleDateString("en-CA", { dateStyle: "long", timeZone: ALBERTA_TIME });
 
 function formatDateTime(iso: string | null) {
   if (!iso) return "Not recorded";
   const local = new Date(iso).toLocaleString("en-CA", {
     dateStyle: "long",
-    timeStyle: "long",
-    timeZone: TIME_ZONE,
+    timeStyle: "medium",
+    timeZone: ALBERTA_TIME,
   });
-  return `${local} (${new Date(iso).toISOString()})`;
+  return `${local} Alberta time (${new Date(iso).toISOString()})`;
 }
 
 /** The built-in PDF fonts only cover Western European characters. */

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { RequestActions } from "@/components/pdf-signing/request-actions";
 import { currentLandlord, listRequests, type RequestWithSigners } from "@/lib/pdf-signing/service";
-import type { Signer } from "@/lib/pdf-signing/types";
+import { ALBERTA_TIME, type Signer } from "@/lib/pdf-signing/types";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +10,7 @@ const when = (iso: string) =>
   new Date(iso).toLocaleString("en-CA", {
     dateStyle: "medium",
     timeStyle: "short",
-    timeZone: "America/Edmonton",
+    timeZone: ALBERTA_TIME,
   });
 
 function signerStatus(signer: Signer) {

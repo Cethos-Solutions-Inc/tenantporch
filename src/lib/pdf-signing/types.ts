@@ -47,6 +47,14 @@ export interface Signer {
   email_error: string | null;
 }
 
+/**
+ * Alberta has stayed on UTC-6 all year since 2026. The fixed offset is used
+ * instead of "America/Edmonton" because a server or browser with older time
+ * zone data would show winter times an hour early. The sign is inverted in
+ * this naming scheme: Etc/GMT+6 is UTC-6.
+ */
+export const ALBERTA_TIME = "Etc/GMT+6";
+
 /** Vercel rejects request bodies over 4.5 MB. */
 export const MAX_PDF_BYTES = 4 * 1024 * 1024;
 

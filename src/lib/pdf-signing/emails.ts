@@ -1,4 +1,5 @@
 import { Resend } from "resend";
+import { ALBERTA_TIME } from "./types";
 
 const FROM = "TenantPorch <noreply@tenantporch.com>";
 
@@ -56,7 +57,7 @@ export function sendSigningLink(input: {
 }) {
   const expires = new Date(input.expiresAt).toLocaleDateString("en-CA", {
     dateStyle: "long",
-    timeZone: "America/Edmonton",
+    timeZone: ALBERTA_TIME,
   });
   return send({
     to: input.to,

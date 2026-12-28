@@ -71,7 +71,7 @@ export default async function PropertyDetailPage({
 
   const { data: rpUser } = await supabase
     .from("rp_users")
-    .select("id")
+    .select("id, first_name, last_name, email")
     .eq("auth_id", user!.id)
     .single();
 
@@ -92,7 +92,7 @@ export default async function PropertyDetailPage({
   const { data: ownerData } = await supabase
     .from("rp_property_owners")
     .select(
-      "id, user_id, designation, is_primary, rp_users!inner(first_name, last_name, email)"
+      "id, user_id, designation, is_primary, first_name, last_name, email"
     )
     .eq("property_id", propertyId)
     .order("is_primary", { ascending: false });
@@ -102,9 +102,9 @@ export default async function PropertyDetailPage({
     user_id: o.user_id,
     designation: o.designation,
     is_primary: o.is_primary,
-    first_name: (o.rp_users as any).first_name,
-    last_name: (o.rp_users as any).last_name,
-    email: (o.rp_users as any).email,
+    first_name: o.first_name,
+    last_name: o.last_name,
+    email: o.email,
   }));
 
   // Fetch current lease (active or draft, prefer active)
@@ -533,7 +533,15 @@ export default async function PropertyDetailPage({
       </div>
 
       {/* Property Owners */}
-      <PropertyOwnersSection propertyId={propertyId} owners={propertyOwners} />
+      <PropertyOwnersSection
+        propertyId={propertyId}
+        owners={propertyOwners}
+        landlord={{
+          first_name: rpUser.first_name,
+          last_name: rpUser.last_name,
+          email: rpUser.email,
+        }}
+      />
 
       {/* Current Lease Card */}
       <div className="bg-surface-container-lowest rounded-3xl p-6 md:p-8 shadow-ambient-sm">

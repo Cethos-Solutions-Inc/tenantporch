@@ -122,7 +122,7 @@ export async function sendForSignatures(
     const { data: propertyOwners } = await supabase
       .from("rp_property_owners")
       .select(
-        "user_id, designation, is_primary, rp_users!inner(first_name, last_name, email)"
+        "user_id, designation, is_primary, first_name, last_name, email"
       )
       .eq("property_id", lease.property_id)
       .in("designation", ["owner", "signing_authority"]);
@@ -131,8 +131,8 @@ export async function sendForSignatures(
     const landlordSigners =
       propertyOwners && propertyOwners.length > 0
         ? propertyOwners.map((o) => ({
-            name: `${(o.rp_users as any).first_name} ${(o.rp_users as any).last_name}`,
-            email: (o.rp_users as any).email,
+            name: `${o.first_name} ${o.last_name}`,
+            email: o.email,
           }))
         : [
             {

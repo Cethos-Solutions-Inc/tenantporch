@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 
 export interface PropertyOwner {
   id: string;
-  user_id: string;
+  user_id: string | null;
   designation: string;
   is_primary: boolean;
   first_name: string;
@@ -17,6 +17,7 @@ export interface PropertyOwner {
 interface PropertyOwnersSectionProps {
   propertyId: string;
   owners: PropertyOwner[];
+  landlord: { first_name: string; last_name: string; email: string };
 }
 
 const DESIGNATION_LABELS: Record<string, string> = {
@@ -34,27 +35,38 @@ const DESIGNATION_COLORS: Record<string, string> = {
 export function PropertyOwnersSection({
   propertyId,
   owners,
+  landlord,
 }: PropertyOwnersSectionProps) {
   const router = useRouter();
   const [showAddForm, setShowAddForm] = useState(false);
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [designation, setDesignation] = useState("owner");
   const [adding, setAdding] = useState(false);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
-  async function handleAddOwner(e: React.FormEvent) {
-    e.preventDefault();
-    if (!email.trim()) return;
+  const landlordListed = owners.some(
+    (o) => o.email.toLowerCase() === landlord.email.toLowerCase()
+  );
 
+  async function addOwner(owner: {
+    firstName: string;
+    lastName: string;
+    email: string;
+    designation: string;
+  }) {
     setAdding(true);
     try {
       const { addPropertyOwner } = await import(
         "@/app/admin/actions/property-actions"
       );
-      const result = await addPropertyOwner(propertyId, email, designation);
+      const result = await addPropertyOwner(propertyId, owner);
       if (result.success) {
-        toast.success(`${result.ownerName} added as ${DESIGNATION_LABELS[designation]}`);
+        toast.success(`${result.ownerName} added as ${DESIGNATION_LABELS[owner.designation]}`);
+        setFirstName("");
+        setLastName("");
         setEmail("");
         setDesignation("owner");
         setShowAddForm(false);
@@ -67,6 +79,11 @@ export function PropertyOwnersSection({
     } finally {
       setAdding(false);
     }
+  }
+
+  function handleAddOwner(e: React.FormEvent) {
+    e.preventDefault();
+    addOwner({ firstName, lastName, email, designation });
   }
 
   async function handleRemoveOwner(ownerId: string) {
@@ -185,6 +202,30 @@ export function PropertyOwnersSection({
         ))}
       </div>
 
+      {!landlordListed && (
+        <div className="mb-4 p-3 bg-surface-container-low rounded-xl flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-on-surface-variant flex-1 min-w-[12rem]">
+            {owners.length === 0
+              ? "No owners are listed yet, so leases name only you as the landlord."
+              : "You are not listed here, so new leases will not name you or ask you to sign."}
+          </p>
+          <button
+            onClick={() =>
+              addOwner({
+                firstName: landlord.first_name,
+                lastName: landlord.last_name,
+                email: landlord.email,
+                designation: "owner",
+              })
+            }
+            disabled={adding}
+            className="px-3 py-1.5 rounded-lg text-xs font-bold text-secondary hover:bg-secondary/10 transition-colors disabled:opacity-50"
+          >
+            Add myself as owner
+          </button>
+        </div>
+      )}
+
       <p className="text-xs text-on-surface-variant mb-1">
         Owners and Signing Authorities are listed on the lease and queued for
         signature. Property Managers are not included in signing.
@@ -193,11 +234,44 @@ export function PropertyOwnersSection({
       {/* Add owner form */}
       {showAddForm && (
         <form onSubmit={handleAddOwner} className="mt-4 p-4 bg-surface-container-low rounded-xl space-y-3">
+          <p className="text-xs text-on-surface-variant">
+            They don&apos;t need a TenantPorch account. Nothing is sent to them
+            until you send a lease for signature.
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="owner-first-name" className="block text-xs font-bold text-on-surface-variant mb-1">
+                First Name
+              </label>
+              <input
+                id="owner-first-name"
+                type="text"
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+                required
+                className="w-full px-3 py-2 bg-surface-container-lowest rounded-lg text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30"
+              />
+            </div>
+            <div>
+              <label htmlFor="owner-last-name" className="block text-xs font-bold text-on-surface-variant mb-1">
+                Last Name
+              </label>
+              <input
+                id="owner-last-name"
+                type="text"
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+                required
+                className="w-full px-3 py-2 bg-surface-container-lowest rounded-lg text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30"
+              />
+            </div>
+          </div>
           <div>
-            <label className="block text-xs font-bold text-on-surface-variant mb-1">
+            <label htmlFor="owner-email" className="block text-xs font-bold text-on-surface-variant mb-1">
               Email Address
             </label>
             <input
+              id="owner-email"
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -222,7 +296,7 @@ export function PropertyOwnersSection({
           </div>
           <button
             type="submit"
-            disabled={adding || !email.trim()}
+            disabled={adding || !firstName.trim() || !lastName.trim() || !email.trim()}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary text-on-primary text-sm font-bold hover:opacity-90 transition-all disabled:opacity-50"
           >
             <span className="material-symbols-outlined text-sm">

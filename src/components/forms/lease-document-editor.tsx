@@ -319,7 +319,7 @@ export function LeaseDocumentEditor({
   async function handleTerminateLease() {
     if (
       !confirm(
-        "Terminate this lease? It will be marked as terminated with today's end date. This cannot be undone."
+        "End this lease? If its term is already over it keeps its end date, otherwise it ends today. This cannot be undone."
       )
     ) {
       return;
@@ -331,7 +331,7 @@ export function LeaseDocumentEditor({
       );
       const result = await terminateLease(leaseId);
       if (result.success) {
-        toast.success("Lease terminated.");
+        toast.success("Lease ended.");
         router.push(`/admin/properties/${propertyId}`);
       } else {
         toast.error(result.error ?? "Failed to terminate lease.");

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useParams } from "next/navigation";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
+import { getTodayDateString } from "@/lib/lease-utils";
 import { updateLease, terminateLease } from "@/app/admin/actions/lease-actions";
 import { Breadcrumbs } from "@/components/shared/breadcrumbs";
 
@@ -60,6 +61,7 @@ export default function EditLeasePage() {
   // Submission state
   const [submitting, setSubmitting] = useState(false);
   const [terminating, setTerminating] = useState(false);
+  const [confirmingEnd, setConfirmingEnd] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Load lease data on mount
@@ -126,6 +128,7 @@ export default function EditLeasePage() {
     loadLease();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const ranOut = !!lease?.end_date && lease.end_date < getTodayDateString();
   const backHref = lease ? `/admin/properties/${lease.property_id}` : "/admin/properties";
 
   async function handleSubmit(e: React.FormEvent) {
@@ -171,16 +174,12 @@ export default function EditLeasePage() {
   }
 
   async function handleTerminate() {
-    if (!confirm("Are you sure you want to terminate this lease? This will set the lease status to terminated and the end date to today. This action cannot be undone.")) {
-      return;
-    }
-
     setTerminating(true);
     try {
       const result = await terminateLease(leaseId);
 
       if (result.success) {
-        toast.success("Lease terminated successfully");
+        toast.success("Lease ended");
         router.push(`/admin/properties/${lease!.property_id}`);
       } else {
         toast.error(result.error || "Failed to terminate lease.");
@@ -762,12 +761,14 @@ export default function EditLeasePage() {
               </h2>
             </div>
             <p className="text-sm text-on-surface-variant mb-6">
-              Terminating a lease will immediately end it and set the end date to today.
+              {ranOut
+                ? "This lease's term is over. Closing it moves its tenants to Past tenants and keeps the end date and all records. Nobody is notified."
+                : "Terminating a lease will immediately end it and set the end date to today. Nobody is notified."}{" "}
               This action cannot be undone.
             </p>
             <button
               type="button"
-              onClick={handleTerminate}
+              onClick={() => (confirmingEnd ? handleTerminate() : setConfirmingEnd(true))}
               disabled={terminating}
               className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-error text-on-error text-sm font-bold hover:opacity-90 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
             >
@@ -776,14 +777,18 @@ export default function EditLeasePage() {
                   <span className="material-symbols-outlined text-sm animate-spin">
                     progress_activity
                   </span>
-                  Terminating...
+                  {ranOut ? "Closing..." : "Terminating..."}
                 </>
               ) : (
                 <>
                   <span className="material-symbols-outlined text-sm">
                     gavel
                   </span>
-                  Terminate Lease
+                  {confirmingEnd
+                    ? "Click again to confirm"
+                    : ranOut
+                      ? "Close Lease"
+                      : "Terminate Lease"}
                 </>
               )}
             </button>

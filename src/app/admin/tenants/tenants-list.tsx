@@ -19,6 +19,7 @@ type Tenant = {
   idDocumentStatus: string | null;
   stripeIdentityStatus: string | null;
   leaseId: string;
+  isPast: boolean;
   leaseStatus: { label: string; key: string };
   leaseStartDate: string | null;
   leaseEndDate: string | null;
@@ -44,6 +45,97 @@ export function TenantsList({ tenants }: { tenants: Tenant[] }) {
         return fields.some((f) => f && f.toLowerCase().includes(query));
       })
     : tenants;
+
+  const current = filtered.filter((t) => !t.isPast);
+  const past = filtered.filter((t) => t.isPast);
+
+  const renderTenant = (tenant: Tenant) => (
+    <Link
+      key={tenant.leaseTenantId}
+      href={`/admin/tenants/${tenant.userId}`}
+      className="block bg-surface-container-lowest p-5 md:p-6 rounded-xl shadow-ambient-sm hover:bg-surface-bright transition-colors group"
+    >
+      <div className="flex items-start gap-4">
+        {/* Avatar */}
+        <div className="relative w-12 h-12 flex-shrink-0">
+          <div className="w-12 h-12 rounded-xl bg-primary-fixed/20 flex items-center justify-center">
+            <span className="text-lg font-bold text-on-primary-fixed-variant">
+              {tenant.firstName?.[0]?.toUpperCase() ?? ""}
+              {tenant.lastName?.[0]?.toUpperCase() ?? ""}
+            </span>
+          </div>
+          {(tenant.idDocumentStatus === "approved" ||
+            tenant.stripeIdentityStatus === "verified") && (
+            <div className="absolute -bottom-1 -right-1 bg-secondary p-0.5 rounded-full text-white shadow">
+              <span className="material-symbols-outlined text-xs">verified</span>
+            </div>
+          )}
+        </div>
+
+        <div className="flex-1 min-w-0">
+          {/* Top row: name + badges */}
+          <div className="flex flex-wrap items-center gap-2 mb-1">
+            <h3 className="font-headline font-bold text-primary truncate">
+              {tenant.firstName} {tenant.lastName}
+            </h3>
+            <StatusBadge status={tenant.leaseStatus.key} />
+            {tenant.role === "permitted_occupant" && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-surface-variant text-on-surface-variant">
+                Occupant
+              </span>
+            )}
+            {tenant.isPrimaryContact && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-tertiary-fixed/30 text-on-tertiary-fixed-variant">
+                Primary
+              </span>
+            )}
+          </div>
+
+          {/* Contact info */}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-on-surface-variant mb-3">
+            <span className="flex items-center gap-1">
+              <span className="material-symbols-outlined text-xs">mail</span>
+              {tenant.email}
+            </span>
+            {tenant.phone && (
+              <span className="flex items-center gap-1">
+                <span className="material-symbols-outlined text-xs">phone</span>
+                {tenant.phone}
+              </span>
+            )}
+          </div>
+
+          {/* Property + Lease info */}
+          <div className="flex flex-wrap items-center gap-4 text-xs">
+            <span className="flex items-center gap-1 text-on-surface-variant">
+              <span className="material-symbols-outlined text-xs">apartment</span>
+              {tenant.propertyAddress}
+            </span>
+            <span className="flex items-center gap-1 text-on-surface-variant">
+              <span className="material-symbols-outlined text-xs">payments</span>
+              {formatCurrency(tenant.monthlyRent, tenant.currencyCode)}/mo
+            </span>
+            {tenant.leaseStartDate && (
+              <span className="flex items-center gap-1 text-on-surface-variant">
+                <span className="material-symbols-outlined text-xs">event</span>
+                <DateDisplay date={tenant.leaseStartDate} format="short" />
+                {tenant.leaseEndDate && (
+                  <>
+                    <span className="mx-0.5">&ndash;</span>
+                    <DateDisplay date={tenant.leaseEndDate} format="short" />
+                  </>
+                )}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <span className="material-symbols-outlined text-outline-variant group-hover:text-primary transition-colors self-center">
+          chevron_right
+        </span>
+      </div>
+    </Link>
+  );
 
   return (
     <>
@@ -84,94 +176,22 @@ export function TenantsList({ tenants }: { tenants: Tenant[] }) {
 
       {/* Tenant List */}
       {filtered.length > 0 ? (
-        <div className="space-y-4">
-          {filtered.map((tenant) => (
-            <Link
-              key={tenant.leaseTenantId}
-              href={`/admin/tenants/${tenant.userId}`}
-              className="block bg-surface-container-lowest p-5 md:p-6 rounded-xl shadow-ambient-sm hover:bg-surface-bright transition-colors group"
-            >
-              <div className="flex items-start gap-4">
-                {/* Avatar */}
-                <div className="relative w-12 h-12 flex-shrink-0">
-                  <div className="w-12 h-12 rounded-xl bg-primary-fixed/20 flex items-center justify-center">
-                    <span className="text-lg font-bold text-on-primary-fixed-variant">
-                      {tenant.firstName?.[0]?.toUpperCase() ?? ""}
-                      {tenant.lastName?.[0]?.toUpperCase() ?? ""}
-                    </span>
-                  </div>
-                  {(tenant.idDocumentStatus === "approved" ||
-                    tenant.stripeIdentityStatus === "verified") && (
-                    <div className="absolute -bottom-1 -right-1 bg-secondary p-0.5 rounded-full text-white shadow">
-                      <span className="material-symbols-outlined text-xs">verified</span>
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex-1 min-w-0">
-                  {/* Top row: name + badges */}
-                  <div className="flex flex-wrap items-center gap-2 mb-1">
-                    <h3 className="font-headline font-bold text-primary truncate">
-                      {tenant.firstName} {tenant.lastName}
-                    </h3>
-                    <StatusBadge status={tenant.leaseStatus.key} />
-                    {tenant.role === "permitted_occupant" && (
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-surface-variant text-on-surface-variant">
-                        Occupant
-                      </span>
-                    )}
-                    {tenant.isPrimaryContact && (
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-tertiary-fixed/30 text-on-tertiary-fixed-variant">
-                        Primary
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Contact info */}
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-on-surface-variant mb-3">
-                    <span className="flex items-center gap-1">
-                      <span className="material-symbols-outlined text-xs">mail</span>
-                      {tenant.email}
-                    </span>
-                    {tenant.phone && (
-                      <span className="flex items-center gap-1">
-                        <span className="material-symbols-outlined text-xs">phone</span>
-                        {tenant.phone}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Property + Lease info */}
-                  <div className="flex flex-wrap items-center gap-4 text-xs">
-                    <span className="flex items-center gap-1 text-on-surface-variant">
-                      <span className="material-symbols-outlined text-xs">apartment</span>
-                      {tenant.propertyAddress}
-                    </span>
-                    <span className="flex items-center gap-1 text-on-surface-variant">
-                      <span className="material-symbols-outlined text-xs">payments</span>
-                      {formatCurrency(tenant.monthlyRent, tenant.currencyCode)}/mo
-                    </span>
-                    {tenant.leaseStartDate && (
-                      <span className="flex items-center gap-1 text-on-surface-variant">
-                        <span className="material-symbols-outlined text-xs">event</span>
-                        <DateDisplay date={tenant.leaseStartDate} format="short" />
-                        {tenant.leaseEndDate && (
-                          <>
-                            <span className="mx-0.5">&ndash;</span>
-                            <DateDisplay date={tenant.leaseEndDate} format="short" />
-                          </>
-                        )}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <span className="material-symbols-outlined text-outline-variant group-hover:text-primary transition-colors self-center">
-                  chevron_right
-                </span>
-              </div>
-            </Link>
-          ))}
+        <div className="space-y-8">
+          {current.length > 0 ? (
+            <div className="space-y-4">{current.map(renderTenant)}</div>
+          ) : (
+            <p className="text-sm text-on-surface-variant">
+              {query ? "No current tenants match your search." : "No current tenants."}
+            </p>
+          )}
+          {past.length > 0 && (
+            <div className="space-y-4">
+              <h2 className="font-headline text-lg font-bold text-on-surface-variant">
+                Past tenants ({past.length})
+              </h2>
+              {past.map(renderTenant)}
+            </div>
+          )}
         </div>
       ) : query ? (
         /* No search results */

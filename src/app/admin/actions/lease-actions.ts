@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { createNotification } from "@/lib/notifications";
+import { getTodayDateString } from "@/lib/lease-utils";
 import { generateAlbertaLeaseContent, type OwnerData } from "@/lib/lease-templates/alberta";
 import {
   generateLeaseAgreementContent,
@@ -64,7 +65,11 @@ export async function createLease(formData: FormData) {
       (formData.get("late_fee_type") as string) || "flat";
     const lateFeeAmount =
       parseFloat(formData.get("late_fee_amount") as string) || 50;
-    const templateId = (formData.get("template_id") as string) || null;
+    const alreadySigned = formData.get("already_signed") === "true";
+    // A lease signed elsewhere has its own document, so none is generated.
+    const templateId = alreadySigned
+      ? null
+      : (formData.get("template_id") as string) || null;
 
     if (!propertyId) {
       return { success: false, error: "Property ID is required" };
@@ -134,6 +139,7 @@ export async function createLease(formData: FormData) {
         late_fee_type: lateFeeType,
         late_fee_amount: lateFeeAmount,
         status: "active",
+        ...(alreadySigned ? { signing_status: "completed" } : {}),
       })
       .select("id")
       .single();
@@ -168,7 +174,12 @@ export async function createLease(formData: FormData) {
       .eq("property_id", propertyId)
       .in("designation", ["owner", "signing_authority"]);
 
-    if (fullProperty && landlordUser) {
+    if (alreadySigned) {
+      await supabase
+        .from("rp_properties")
+        .update({ status: "occupied" })
+        .eq("id", propertyId);
+    } else if (fullProperty && landlordUser) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const tenantUsers = (leaseTenants ?? []).map((lt) => lt.rp_users as any);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1119,7 +1130,7 @@ export async function terminateLease(leaseId: string) {
     // Verify lease belongs to landlord's property
     const { data: lease, error: leaseError } = await supabase
       .from("rp_leases")
-      .select("id, property_id, rp_properties(landlord_id)")
+      .select("id, property_id, end_date, rp_properties(landlord_id)")
       .eq("id", leaseId)
       .single();
 
@@ -1132,11 +1143,13 @@ export async function terminateLease(leaseId: string) {
       return { success: false, error: "You do not own the property associated with this lease" };
     }
 
-    // Update lease status to terminated and set end_date to today
-    const today = new Date().toISOString().split("T")[0];
+    // A lease whose term already ran out is closed as expired and keeps its real
+    // end date. Any other lease ends today.
+    const today = getTodayDateString();
+    const ranOut = !!lease.end_date && lease.end_date < today;
     const { error: updateError } = await supabase
       .from("rp_leases")
-      .update({ status: "terminated", end_date: today })
+      .update(ranOut ? { status: "expired" } : { status: "terminated", end_date: today })
       .eq("id", leaseId);
 
     if (updateError) {

@@ -115,6 +115,7 @@ export default async function AdminTenantsPage() {
       idDocumentStatus: tenantUser.id_document_status ?? null,
       stripeIdentityStatus: tenantUser.stripe_identity_status ?? null,
       leaseId: lt.lease_id,
+      isPast: lease?.status === "expired" || lease?.status === "terminated",
       leaseStatus: displayStatus,
       leaseStartDate: lease?.start_date ?? null,
       leaseEndDate: lease?.end_date ?? null,
@@ -126,7 +127,7 @@ export default async function AdminTenantsPage() {
     };
   });
 
-  const tenantCount = tenantRows.length;
+  const tenantCount = tenantRows.filter((t) => !t.isPast).length;
 
   return (
     <section className="space-y-8">

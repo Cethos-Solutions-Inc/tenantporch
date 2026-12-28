@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { sendWelcomeEmail, sendInviteEmail } from "@/lib/email";
 import { revalidatePath } from "next/cache";
 import { createNotification } from "@/lib/notifications";
+import { createTenantAccount } from "@/lib/tenant-accounts";
 
 function generateTempPassword(): string {
   const chars = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -26,6 +27,8 @@ export async function inviteTenant(data: {
   propertyId: string;
   leaseId: string;
   role: string;
+  /** false: create the account but email the tenant nothing. */
+  sendLogin?: boolean;
 }) {
   try {
     const supabase = await createClient();
@@ -97,62 +100,38 @@ export async function inviteTenant(data: {
       // Generate temporary password
       const tempPassword = generateTempPassword();
 
-      // Create auth user via Admin API
-      const { data: authData, error: createAuthError } =
-        await adminSupabase.auth.admin.createUser({
-          email: data.email,
-          password: tempPassword,
-          email_confirm: true,
-          user_metadata: {
-            first_name: data.firstName,
-            last_name: data.lastName,
-            role: "tenant",
-            temp_password: true,
-          },
-        });
+      const account = await createTenantAccount(adminSupabase, {
+        email: data.email,
+        password: tempPassword,
+        firstName: data.firstName,
+        lastName: data.lastName,
+        phone: data.phone || null,
+        mustChangePassword: true,
+      });
 
-      if (createAuthError) {
-        return { success: false, error: `Failed to create account: ${createAuthError.message}` };
+      if (account.error !== undefined) {
+        return { success: false, error: `Failed to create account: ${account.error}` };
       }
 
-      // Create rp_users record
-      const { data: newRpUser, error: createUserError } = await adminSupabase
-        .from("rp_users")
-        .insert({
-          auth_id: authData.user.id,
-          first_name: data.firstName,
-          last_name: data.lastName,
-          email: data.email,
-          phone: data.phone || null,
-          role: "tenant",
-          must_change_password: true,
-        })
-        .select("id")
-        .single();
-
-      if (createUserError) {
-        // Clean up auth user if rp_users insert fails
-        await adminSupabase.auth.admin.deleteUser(authData.user.id);
-        return { success: false, error: `Failed to create user record: ${createUserError.message}` };
-      }
-
-      tenantUserId = newRpUser.id;
+      tenantUserId = account.id;
 
       // Send welcome email with credentials
       const landlordName = `${rpUser.first_name ?? ""} ${rpUser.last_name ?? ""}`.trim() || "Your landlord";
       const propertyAddress = `${property.address_line1}, ${property.city}`;
 
-      try {
-        await sendWelcomeEmail({
-          to: data.email,
-          firstName: data.firstName,
-          landlordName,
-          propertyAddress,
-          tempPassword,
-        });
-      } catch (emailErr) {
-        console.error("Failed to send welcome email:", emailErr);
-        // Don't fail the whole operation if email fails
+      if (data.sendLogin !== false) {
+        try {
+          await sendWelcomeEmail({
+            to: data.email,
+            firstName: data.firstName,
+            landlordName,
+            propertyAddress,
+            tempPassword,
+          });
+        } catch (emailErr) {
+          console.error("Failed to send welcome email:", emailErr);
+          // Don't fail the whole operation if email fails
+        }
       }
 
       // Create welcome notification
@@ -316,4 +295,67 @@ export async function sendTenantInvite(data: {
       error: error instanceof Error ? error.message : "An unexpected error occurred",
     };
   }
+}
+
+/**
+ * Emails a tenant a new temporary password, for accounts that were created
+ * without an email or whose first email was lost. Refused once the tenant has
+ * chosen their own password.
+ */
+export async function sendTenantLogin(tenantUserId: string) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { success: false, error: "Not authenticated" };
+
+  const { data: landlord } = await supabase
+    .from("rp_users")
+    .select("id, first_name, last_name")
+    .eq("auth_id", user.id)
+    .single();
+  if (!landlord) return { success: false, error: "User profile not found" };
+
+  const admin = createAdminClient();
+  const { data: link } = await admin
+    .from("rp_lease_tenants")
+    .select(
+      "rp_users!inner(auth_id, first_name, email, must_change_password), rp_leases!inner(status, rp_properties!inner(landlord_id, address_line1, city))"
+    )
+    .eq("user_id", tenantUserId)
+    .eq("rp_leases.status", "active")
+    .eq("rp_leases.rp_properties.landlord_id", landlord.id)
+    .limit(1)
+    .maybeSingle();
+  if (!link) return { success: false, error: "This tenant isn't on one of your active leases" };
+
+  const tenant = link.rp_users as unknown as {
+    auth_id: string | null;
+    first_name: string;
+    email: string;
+    must_change_password: boolean | null;
+  };
+  const property = (
+    link.rp_leases as unknown as { rp_properties: { address_line1: string; city: string } }
+  ).rp_properties;
+  if (!tenant.auth_id || !tenant.must_change_password) {
+    return { success: false, error: "This tenant already set a password. They can use Forgot password." };
+  }
+
+  const tempPassword = generateTempPassword();
+  const { error: passwordError } = await admin.auth.admin.updateUserById(tenant.auth_id, {
+    password: tempPassword,
+  });
+  if (passwordError) return { success: false, error: passwordError.message };
+
+  const { error: emailError } = await sendWelcomeEmail({
+    to: tenant.email,
+    firstName: tenant.first_name,
+    landlordName:
+      `${landlord.first_name ?? ""} ${landlord.last_name ?? ""}`.trim() || "Your landlord",
+    propertyAddress: `${property.address_line1}, ${property.city}`,
+    tempPassword,
+  });
+  if (emailError) return { success: false, error: `The email wasn't sent: ${emailError.message}` };
+  return { success: true };
 }

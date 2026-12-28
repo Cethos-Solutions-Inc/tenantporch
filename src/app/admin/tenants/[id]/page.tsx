@@ -6,6 +6,7 @@ import { DateDisplay } from "@/components/shared/date-display";
 import { Breadcrumbs } from "@/components/shared/breadcrumbs";
 import { formatCurrency } from "@/lib/currency";
 import { getLeaseDisplayStatus } from "@/lib/lease-utils";
+import { SendLoginButton } from "./send-login-button";
 import { IdVerificationForm } from "@/components/forms/id-verification-form";
 
 const METHOD_LABELS: Record<string, { label: string; icon: string }> = {
@@ -46,7 +47,7 @@ export default async function TenantDetailPage({
   const { data: tenant } = await supabase
     .from("rp_users")
     .select(
-      "id, first_name, last_name, email, phone, role, avatar_url, created_at, id_type, id_number, id_place_of_issue, id_expiry_date, id_name_on_document, id_document_url, id_document_status, id_uploaded_at, id_reviewed_at"
+      "id, first_name, last_name, email, phone, role, must_change_password, avatar_url, created_at, id_type, id_number, id_place_of_issue, id_expiry_date, id_name_on_document, id_document_url, id_document_status, id_uploaded_at, id_reviewed_at"
     )
     .eq("id", tenantId)
     .single();
@@ -266,6 +267,9 @@ export default async function TenantDetailPage({
             <span className="material-symbols-outlined text-lg">payments</span>
             Record Payment
           </Link>
+        )}
+        {tenant.must_change_password && currentLease?.status === "active" && (
+          <SendLoginButton tenantId={tenantId} email={tenant.email} />
         )}
         {currentProperty && (
           <Link

@@ -38,6 +38,7 @@ export default function NewLeasePage() {
 
   // Form state
   const [templateId, setTemplateId] = useState("");
+  const [alreadySigned, setAlreadySigned] = useState(false);
   const [propertyId, setPropertyId] = useState(initialPropertyId);
   const [leaseType, setLeaseType] = useState<"fixed" | "month_to_month">("fixed");
   const [startDate, setStartDate] = useState("");
@@ -203,12 +204,18 @@ export default function NewLeasePage() {
       if (templateId) {
         formData.set("template_id", templateId);
       }
+      formData.set("already_signed", String(alreadySigned));
 
       const result = await createLease(formData);
 
       if (result.success && result.leaseId) {
-        toast.success("Lease created — review the lease document.");
-        router.push(`/admin/leases/${result.leaseId}/document`);
+        if (alreadySigned) {
+          toast.success("Lease created. Now add the tenant.");
+          router.push(`/admin/tenants/invite?propertyId=${propertyId}&leaseId=${result.leaseId}`);
+        } else {
+          toast.success("Lease created — review the lease document.");
+          router.push(`/admin/leases/${result.leaseId}/document`);
+        }
       } else {
         setError(result.error || "Failed to create lease.");
         toast.error(result.error || "Failed to create lease.");
@@ -320,6 +327,21 @@ export default function NewLeasePage() {
               <p className="text-sm font-medium text-on-error-container">{error}</p>
             </div>
           )}
+
+          <label className="flex items-start gap-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={alreadySigned}
+              onChange={(e) => setAlreadySigned(e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-primary"
+            />
+            <span>
+              <span className="block text-sm font-bold text-primary">This lease is already signed</span>
+              <span className="block text-xs text-on-surface-variant mt-0.5">
+                For a lease signed on paper or with Sign a PDF. No new lease document is made, and the terms below can&apos;t be edited afterwards.
+              </span>
+            </span>
+          </label>
 
           {/* Template picker */}
           <div>

@@ -7,6 +7,7 @@ import { Breadcrumbs } from "@/components/shared/breadcrumbs";
 import { formatCurrency } from "@/lib/currency";
 import { getLeaseDisplayStatus } from "@/lib/lease-utils";
 import { SendLoginButton } from "./send-login-button";
+import { LeaseOccupants } from "./lease-occupants";
 import { IdVerificationForm } from "@/components/forms/id-verification-form";
 
 const METHOD_LABELS: Record<string, { label: string; icon: string }> = {
@@ -207,6 +208,15 @@ export default async function TenantDetailPage({
     ? Number(currentLease.monthly_rent) + activeAddendumRent
     : 0;
 
+  const { data: occupants } = currentLease
+    ? await supabase
+        .from("rp_lease_occupants")
+        .select("id, full_name, id_check_reference, id_check_status, name_on_id, id_verified_at")
+        .eq("lease_id", currentLease.id)
+        .order("created_at")
+        .order("full_name")
+    : { data: null };
+
   // Fetch landlord's plan for free ID verification quota
   const { data: landlordProfileData } = await supabase
     .from("rp_landlord_profiles")
@@ -379,6 +389,10 @@ export default async function TenantDetailPage({
           usedThisMonth,
         }}
       />
+
+      {currentLease && (
+        <LeaseOccupants leaseId={currentLease.id} occupants={occupants ?? []} />
+      )}
 
       {/* Lease Info Card */}
       {currentLease && currentProperty && leaseDisplayStatus && (

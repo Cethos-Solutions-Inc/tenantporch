@@ -3,6 +3,7 @@ import { stripe } from "@/lib/stripe";
 import { createClient } from "@supabase/supabase-js";
 import type Stripe from "stripe";
 import { createNotification } from "@/lib/notifications";
+import { syncOccupantIdCheck } from "@/lib/occupant-id-checks";
 
 // Use service role for webhook processing (no user context)
 function getAdminSupabase() {
@@ -319,6 +320,11 @@ export async function POST(req: NextRequest) {
         const session = event.data.object as any;
         const rpUserId = session.metadata?.rp_user_id;
 
+        // From the shared link: no portal account, only the link's reference.
+        if (!rpUserId && session.client_reference_id) {
+          await syncOccupantIdCheck(session.client_reference_id);
+        }
+
         if (rpUserId) {
           // Extract verified data from the session
           const verifiedDoc = session.last_verification_report;
@@ -411,6 +417,11 @@ export async function POST(req: NextRequest) {
       case "identity.verification_session.requires_input": {
         const session = event.data.object as any;
         const rpUserId = session.metadata?.rp_user_id;
+
+        // From the shared link: no portal account, only the link's reference.
+        if (!rpUserId && session.client_reference_id) {
+          await syncOccupantIdCheck(session.client_reference_id);
+        }
 
         if (rpUserId) {
           const lastError = session.last_error;

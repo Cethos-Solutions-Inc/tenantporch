@@ -5,7 +5,7 @@ import { createNotification } from "@/lib/notifications";
 
 export type OccupantIdStatus = "none" | "processing" | "verified" | "failed";
 
-/** "Jatinder Singh Gill" becomes "jatinder-singh-gill", as used in the ID check links. */
+/** "Alex Lee Smith" becomes "alex-lee-smith", as used in the ID check links. */
 export function idCheckReference(fullName: string): string {
   return fullName
     .normalize("NFKD")
